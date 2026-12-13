@@ -1,0 +1,1 @@
+body{display:grid;place-items:center;min-height:100vh;margin:0;background:#F3FBE6;color:#1B3B1A;font:1rem system-ui;text-align:center} main{padding:20px} .brand{display:inline-grid;place-items:center;min-height:64px;font-weight:700} a{display:inline-block;background:#1B3B1A;color:#F3FBE6;border-radius:12px;padding:10px 16px}
