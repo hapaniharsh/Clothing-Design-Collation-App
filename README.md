@@ -1,6 +1,6 @@
 # M Tanish
 
-A React and TypeScript marketplace for machine embroidery designs. The Node server stores the catalog, accounts, orders, credits, and payments in SQLite. Public product images and private embroidery originals are stored separately.
+A React and TypeScript marketplace for machine embroidery designs. The Node server stores the catalog, accounts, orders, credits, and payments in SQLite by default, with Supabase PostgreSQL available for deployment. Public product images and private embroidery originals are stored separately.
 
 ## Run locally
 
@@ -15,7 +15,7 @@ Open http://localhost:5173. Home opens by default. Create an account with an ema
 
 To enable the admin dashboard, copy `.env.example` to `.env`, configure an `ADMIN_EMAIL` and an `ADMIN_PASSWORD` of at least 12 characters, and restart. Sign in with that account and visit `/admin`. The server creates the administrator on first startup with these settings. Set the company logo, support details and messaging links under **Company settings**.
 
-Use **Company settings** to update the storefront’s support details and social links. Newsletter signups are saved in SQLite and can be exported from the admin Overview. Customers can review eligible purchases from My Orders and optionally show a profile photo with their reviews.
+Use **Company settings** to update the storefront’s support details and social links. Newsletter signups are saved in the database and can be exported from the admin Overview. Customers can review eligible purchases from My Orders and optionally show a profile photo with their reviews.
 
 ## Password reset email
 
@@ -32,15 +32,36 @@ Serve the app over HTTPS with a persistent, backed-up `DATA_DIR`. Set `APP_ORIGI
 
 Deploy the production build and Node API together at the root of the same origin. The Express server serves direct page links, the API, authenticated downloads, and the Razorpay webhook. GitHub Pages can publish static assets, but this build requires a running Node server and a persistent disk. It also uses root-relative API, asset, and service worker paths. [GitHub Pages hosting documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
 
-This repository uses SQLite and server-managed sessions. A Supabase deployment would require a separate database and auth migration and verification of its access policies and redirect URLs. Keep external credentials in the server environment.
-
 Use a fresh production data directory so test accounts, orders, and wallet credits stay in the test environment. Upload real listings and original embroidery files through the admin dashboard. Seeded design listings are hidden when Razorpay is configured. Add your customer support details and review the store policy copy for your business before publishing.
 
 Set `DEMO_PAYMENTS=false` and configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET`. Enable automatic capture and subscribe to `payment.captured` at `/api/webhooks/razorpay`. Configure UPI and cards in your merchant account. The server verifies payment signatures and captured amounts before granting download access. Demo payments and demo credits can retrieve sample files. Test the integration with Razorpay test credentials before switching to live credentials. See the [Razorpay Standard Checkout integration guide](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps).
 
+## Supabase database
+
+SQLite is the default for local development. To use Supabase, keep the existing Node server and its sign-in system. The browser continues to call the Node API.
+
+1. In the Supabase dashboard, open **Connect** and copy the direct PostgreSQL connection string. Use **Session pooler** if the server only supports IPv4. Set the connection string as `SUPABASE_DATABASE_URL` in the server environment or local `.env`. If your deployment needs the Supabase root certificate, point `SUPABASE_DB_CA_FILE` to that certificate. [Supabase database connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres)
+2. For a new database, run `npm run db:setup` to create the private `mtanish_private` schema. For an existing store, stop writes to SQLite, back up the SQLite database and persistent `DATA_DIR`, then run `npm run db:setup -- --from-sqlite ./data/marketplace.sqlite` before first starting the app against PostgreSQL. Use the actual path if `DATA_DIR` differs. The import runs in a single transaction and requires empty destination tables.
+3. Restart the server and verify sign-in, order history, wallet balances and downloads in the target environment before directing users to it. Keep the same `DATA_DIR` for uploaded images and originals, or transfer it to the deployment host.
+
+Store the connection string only in the server?s secret settings. Keep the `mtanish_private` schema out of the Supabase Data API?s exposed schemas. The app connects directly to PostgreSQL and uses its existing account and session tables.
+
+
+## Supabase file storage
+
+The server can use a private Supabase Storage bucket for uploaded catalog images and embroidery originals. It serves images through `/uploads` and checks the current session and purchase before streaming any original.
+
+Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `SUPABASE_STORAGE_BUCKET=mtanish-files` in the server environment. Run `npm run storage:setup` before restarting the server. The command creates the private bucket, copies existing files from `DATA_DIR` and verifies their checksums. Keep the local copies until the application is verified. [Supabase Storage buckets](https://supabase.com/docs/guides/storage/buckets/fundamentals)
+
+## Public preview on Render
+
+The `render.yaml` Blueprint builds and starts the app as an HTTPS web service. connect this GitHub repository in the Render dashboard and create the Blueprint from the supabase-render-preview branch, and enter `SUPABASE_URL`, `SUPABASE_DATABASE_URL` and `SUPABASE_SECRET_KEY` in the service Environment settings. Use the **Session pooler** connection string when the deployment host cannot reach the direct IPv6 endpoint. Use a preview database for checkout and account testing. The preview disables demo payments, and live payments and reset emails require their separate provider settings. [Render web services](https://render.com/docs/web-services)
+
 ## Verification
 
 Run `npm test` for the database, account, admin, payment, and download integration checks. For browser tests, run `npm run build`, install Chromium with `npx playwright install chromium`, then run `npm run test:browser`. The browser suite launches its own local server and uses a separate test database. Set `TEST_CHROME` to use an existing Chrome executable.
+
+For PostgreSQL integration tests, set `TEST_POSTGRES_URL` to a fresh disposable database after running `npm run db:setup` there. Set `TEST_POSTGRES_IMPORT_URL` to a separate empty test database to run the SQLite import regression. Then run `npm test`.
 
 ## Hero artwork
 

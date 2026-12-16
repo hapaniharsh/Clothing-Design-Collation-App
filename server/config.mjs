@@ -6,7 +6,7 @@ const gateway = Boolean(key);
 const demo = !gateway && process.env.DEMO_PAYMENTS !== 'false';
 const secure = process.env.COOKIE_SECURE === 'true' || Boolean(key?.startsWith('rzp_live_'));
 const gatewaySource = key?.startsWith('rzp_test_') ? 'razorpay-test' : 'razorpay';
-const configuredOrigin=process.env.APP_ORIGIN;
+const configuredOrigin=process.env.APP_ORIGIN || process.env.RENDER_EXTERNAL_URL;
 const url=configuredOrigin&&URL.canParse(configuredOrigin) ? new URL(configuredOrigin) : null;
 if(configuredOrigin&&(!url||!['http:','https:'].includes(url.protocol)||url.username||url.password||url.pathname!=='/'||url.search||url.hash)) {
   throw new Error('APP_ORIGIN must be an HTTP or HTTPS origin.');

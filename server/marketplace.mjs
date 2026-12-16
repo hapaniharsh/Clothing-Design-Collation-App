@@ -23,7 +23,7 @@ function safeEqual(a,b) {
   const left=Buffer.from(a), right=Buffer.from(b);
   return left.length===right.length&&timingSafeEqual(left,right);
 }
-const product = item => find('products',item) || find('bulk',item);
+const product = async item => await find('products',item) || find('bulk',item);
 const visible = data => data && !data.hidden && (!data.demo || !gateway);
 const publicItem = ({file,hidden,...value}) => value;
 

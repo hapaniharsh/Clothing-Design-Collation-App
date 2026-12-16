@@ -6,28 +6,35 @@ import { now, id, hash, clean, fail, safeEqual, product, visible, publicItem } f
 import { walletPaymentName } from './wallet.mjs';
 
 const signed = (data, signature, key) => typeof signature === 'string' && safeEqual(createHmac('sha256',key).update(data).digest('hex'),signature);
+async function hasPurchased(user, items) {
+  for (const {id} of items) {
+    if (await one('SELECT id FROM purchases WHERE user=? AND item=?',user,id)) return true;
+  }
+  return false;
+}
+
 function finishPayment(payment, method) {
-  return tx(() => {
-    const current = one('SELECT * FROM payments WHERE id=?',payment.id);
+  return tx(async () => {
+    const current = await one('SELECT * FROM payments WHERE id=?',payment.id);
     if (current.status === 'paid') return current.id;
     if (current.status === 'failed') fail(409,'This payment is closed.');
-    const account = current.user && one('SELECT * FROM users WHERE id=?',current.user);
+    const account = current.user && await one('SELECT * FROM users WHERE id=?',current.user);
     if (!account) fail(409,'The customer account no longer exists.');
     const data = JSON.parse(current.data);
     let source = method;
-    if (method !== 'razorpay' && method !== 'razorpay-test' && data.items.some(item=>one('SELECT id FROM purchases WHERE user=? AND item=?',account.id,item.id))) {
+    if (method !== 'razorpay' && method !== 'razorpay-test' && await hasPurchased(account.id,data.items)) {
       fail(409,'One or more designs have already been purchased.');
     }
     if (method === 'wallet') {
       if (account.wallet < current.amount) fail(409,'Insufficient wallet balance.');
-      run('UPDATE users SET wallet=wallet-? WHERE id=?',current.amount,account.id);
+      await run('UPDATE users SET wallet=wallet-? WHERE id=?',current.amount,account.id);
     }
     if (method === 'credits') {
-      const credit = one("SELECT * FROM entitlements WHERE user=? AND expires>? AND remaining>0 AND (source NOT IN ('demo','razorpay-test') OR source=?) ORDER BY CASE WHEN source IN ('demo','razorpay-test') THEN 1 ELSE 0 END, expires LIMIT 1",account.id,now(),demo ? 'demo' : gatewaySource === 'razorpay-test' ? 'razorpay-test' : '');
+      const credit = await one("SELECT * FROM entitlements WHERE user=? AND expires>? AND remaining>0 AND (source NOT IN ('demo','razorpay-test') OR source=?) ORDER BY CASE WHEN source IN ('demo','razorpay-test') THEN 1 ELSE 0 END, expires LIMIT 1",account.id,now(),demo ? 'demo' : gatewaySource === 'razorpay-test' ? 'razorpay-test' : '');
       if (!credit) fail(409,'No active design credits are available.');
       if (credit.source==='demo') source='credits-demo';
       if (credit.source==='razorpay-test') source='credits-test';
-      run('UPDATE entitlements SET remaining=remaining-1 WHERE id=?',credit.id);
+      await run('UPDATE entitlements SET remaining=remaining-1 WHERE id=?',credit.id);
     }
     if (data.package) {
       const expiry = new Date();
@@ -36,22 +43,22 @@ function finishPayment(payment, method) {
       expiry.setUTCMonth(expiry.getUTCMonth()+data.package.months);
       const end = new Date(Date.UTC(expiry.getUTCFullYear(), expiry.getUTCMonth()+1, 0)).getUTCDate();
       expiry.setUTCDate(Math.min(day,end));
-      run('INSERT INTO entitlements (id,user,name,remaining,expires,source) VALUES (?,?,?,?,?,?)',id(),account.id,data.package.name,data.package.quantity,expiry.toISOString(),source);
+      await run('INSERT INTO entitlements (id,user,name,remaining,expires,source) VALUES (?,?,?,?,?,?)',id(),account.id,data.package.name,data.package.quantity,expiry.toISOString(),source);
     }
     for (const item of data.items) {
-      run('INSERT OR IGNORE INTO purchases (id,user,item,title,image,format,source,amount,created) VALUES (?,?,?,?,?,?,?,?,?)',id(),account.id,item.id,item.name,item.image,item.format,source,method === 'credits' ? 0 : item.price,now());
-      run("DELETE FROM lists WHERE user=? AND kind='cart' AND item=?",account.id,item.id);
+      await run('INSERT INTO purchases (id,user,item,title,image,format,source,amount,created) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(user,item) DO NOTHING',id(),account.id,item.id,item.name,item.image,item.format,source,method === 'credits' ? 0 : item.price,now());
+      await run("DELETE FROM lists WHERE user=? AND kind='cart' AND item=?",account.id,item.id);
     }
-    run('INSERT INTO transactions (id,user,description,amount,method,date,product_name) VALUES (?,?,?,?,?,?,?)',
+    await run('INSERT INTO transactions (id,user,description,amount,method,date,product_name) VALUES (?,?,?,?,?,?,?)',
       method==='wallet' ? current.id : id(),account.id,data.package?.name || 'Design purchase',
       method==='credits' ? 0 : -current.amount,method,now(),method==='wallet' ? walletPaymentName(data) : '');
-    run("UPDATE payments SET status='paid' WHERE id=?",current.id);
+    await run("UPDATE payments SET status='paid' WHERE id=?",current.id);
     return current.id;
   });
 }
 
 export function registerPaymentWebhook(app) {
-  app.post('/api/webhooks/razorpay',express.raw({type:'application/json',limit:'250kb'}),(req,res) => {
+  app.post('/api/webhooks/razorpay',express.raw({type:'application/json',limit:'250kb'}),async (req,res) => {
     if (!gateway || !Buffer.isBuffer(req.body) || !signed(req.body,req.get('x-razorpay-signature'),webhookSecret)) fail(401,'Invalid webhook signature.');
     let event;
     try {event=JSON.parse(req.body);}
@@ -59,24 +66,24 @@ export function registerPaymentWebhook(app) {
     if (!event || typeof event !== 'object' || Array.isArray(event)) fail(400,'Invalid webhook payload.');
     const entity = event.payload?.payment?.entity;
     if (event.event === 'payment.captured' && entity?.status === 'captured') {
-      const payment = one('SELECT * FROM payments WHERE provider=?',entity.order_id);
-      if (payment && entity.amount === payment.amount * 100 && entity.currency === 'INR') finishPayment(payment,gatewaySource);
+      const payment = await one('SELECT * FROM payments WHERE provider=?',entity.order_id);
+      if (payment && entity.amount === payment.amount * 100 && entity.currency === 'INR') await finishPayment(payment,gatewaySource);
     }
     res.sendStatus(204);
   });
 }
 
 export function registerPayments(app,auth) {
-  app.get('/api/payments/:id',auth,(req,res)=>{
-    const payment=one('SELECT status FROM payments WHERE id=? AND user=?',req.params.id,req.user.id);
+  app.get('/api/payments/:id',auth,async (req,res)=>{
+    const payment=await one('SELECT status FROM payments WHERE id=? AND user=?',req.params.id,req.user.id);
     if (!payment) fail(404,'Payment not found.');
     res.json({status:payment.status});
   });
-  function completeWalletPayment(payment, target, res) {
+  async function completeWalletPayment(payment, target, res) {
     if (JSON.parse(payment.data).walletTarget!==target) fail(409,'This payment reference belongs to a different checkout.');
-    try { finishPayment(payment,'wallet'); }
+    try { await finishPayment(payment,'wallet'); }
     catch (error) {
-      run("UPDATE payments SET status='failed' WHERE id=? AND status='pending'",payment.id);
+      await run("UPDATE payments SET status='failed' WHERE id=? AND status='pending'",payment.id);
       throw error;
     }
     return res.json({id:payment.id,amount:payment.amount*100});
@@ -100,29 +107,29 @@ export function registerPayments(app,auth) {
     if (method==='wallet' && walletAttempt!==undefined) {
       if (typeof walletAttempt!=='string' || !/^[a-f0-9-]{36}$/.test(walletAttempt)) fail(400,'Invalid wallet payment reference.');
       paymentId = hash('wallet:'+req.user.id+':'+walletAttempt).slice(0,32);
-      const prior = one('SELECT * FROM payments WHERE id=? AND user=?',paymentId,req.user.id);
+      const prior = await one('SELECT * FROM payments WHERE id=? AND user=?',paymentId,req.user.id);
       if (prior) return completeWalletPayment(prior,walletTarget,res);
     }
-    const plan = typeof packageId==='string' ? find('packages',packageId) : null;
+    const plan = typeof packageId==='string' ? await find('packages',packageId) : null;
     if (packageId && !visible(plan)) fail(404,'Package not found.');
-    const requested = typeof req.body.item === 'string' ? [req.body.item] : all("SELECT item FROM lists WHERE user=? AND kind='cart'",req.user.id).map(row=>row.item);
+    const requested = typeof req.body.item === 'string' ? [req.body.item] : (await all("SELECT item FROM lists WHERE user=? AND kind='cart'",req.user.id)).map(row=>row.item);
     if (requested.length>100) fail(400,'Check out with up to 100 designs at a time.');
-    const items = plan ? [] : requested.map(item => {
-      const design=product(item);
+    const items = plan ? [] : await Promise.all(requested.map(async item => {
+      const design=await product(item);
       if (!visible(design)) fail(409,'A design is unavailable. Update your cart.');
       if (!design.demo && !design.file) fail(409,'A design file is unavailable.');
       return publicItem(design);
-    });
+    }));
     if (!plan && !items.length) fail(400,'Your cart is empty.');
     if (method==='credits' && (plan || items.length!==1 || items[0].format==='ZIP')) fail(400,'A credit can redeem one individual design.');
     const amount = plan?.price ?? items.reduce((sum,item)=>sum+item.price,0);
     if (!Number.isSafeInteger(amount) || amount<=0) fail(409,'The amount could not be calculated.');
     const payment = {id:paymentId,user:req.user.id,amount,data:JSON.stringify({package:plan,items,method,walletTarget}),status:'pending'};
-    const existing = tx(()=>{
-      const prior=one('SELECT * FROM payments WHERE id=? AND user=?',payment.id,payment.user);
+    const existing = await tx(async () =>{
+      const prior=await one('SELECT * FROM payments WHERE id=? AND user=?',payment.id,payment.user);
       if (prior) return prior;
-      if (items.some(item=>one('SELECT id FROM purchases WHERE user=? AND item=?',payment.user,item.id))) fail(409,'Remove previously purchased designs from your cart.');
-      const pending=all("SELECT * FROM payments WHERE user=? AND status='pending' AND date>? ORDER BY date DESC",payment.user,new Date(Date.now()-30*60000).toISOString());
+      if (await hasPurchased(payment.user,items)) fail(409,'Remove previously purchased designs from your cart.');
+      const pending=await all("SELECT * FROM payments WHERE user=? AND status='pending' AND date>? ORDER BY date DESC",payment.user,new Date(Date.now()-30*60000).toISOString());
       const requestedIds=new Set(items.map(item=>item.id));
       const related=pending.find(row=>{
         const previous=JSON.parse(row.data);
@@ -132,7 +139,7 @@ export function registerPayments(app,auth) {
         if (method==='razorpay' && related.data===payment.data && related.provider) return related;
         fail(409,'A payment for these designs or this package is already pending. Check your orders before trying again.');
       }
-      run('INSERT INTO payments VALUES (?,?,?,?,?,?,?)',payment.id,payment.user,payment.data,payment.amount,null,'pending',now());
+      await run('INSERT INTO payments VALUES (?,?,?,?,?,?,?)',payment.id,payment.user,payment.data,payment.amount,null,'pending',now());
       return null;
     });
     if (method==='wallet') return completeWalletPayment(existing??payment,walletTarget,res);
@@ -142,34 +149,34 @@ export function registerPayments(app,auth) {
       try {
         provider = (await razorpay('orders',{amount:amount*100,currency:'INR',receipt:payment.id})).id;
         if(typeof provider!=='string'||!provider) fail(502,'The payment provider returned an invalid order.');
-        run('UPDATE payments SET provider=? WHERE id=?',provider,payment.id);
+        await run('UPDATE payments SET provider=? WHERE id=?',provider,payment.id);
       } catch (error) {
-        run("UPDATE payments SET status='failed' WHERE id=?",payment.id);
+        await run("UPDATE payments SET status='failed' WHERE id=?",payment.id);
         throw error;
       }
     }
     if (method==='credits') {
-      try { finishPayment(payment,method); }
+      try { await finishPayment(payment,method); }
       catch (error) {
-        run("UPDATE payments SET status='failed' WHERE id=? AND status='pending'",payment.id);
+        await run("UPDATE payments SET status='failed' WHERE id=? AND status='pending'",payment.id);
         throw error;
       }
     }
     res.json({id:payment.id,key:provider ? key : undefined,order:provider,amount:amount*100});
   });
   app.post('/api/payments/:id/verify',auth,async (req,res)=>{
-    const payment = one('SELECT * FROM payments WHERE id=? AND user=?',req.params.id,req.user.id);
+    const payment = await one('SELECT * FROM payments WHERE id=? AND user=?',req.params.id,req.user.id);
     if (!payment) fail(404,'Payment not found.');
     const info = JSON.parse(payment.data);
     if (payment.status==='paid') return res.json({id:payment.id});
     if (payment.status!=='pending') fail(409,'This payment is closed.');
     if (demo && info.method==='demo') {
       if (req.body.result==='fail') {
-        const failed=run("UPDATE payments SET status='failed' WHERE id=? AND status='pending'",payment.id).changes;
+        const failed=(await run("UPDATE payments SET status='failed' WHERE id=? AND status='pending'",payment.id)).changes;
         return res.json({id:payment.id,failed:Boolean(failed)});
       }
       if (req.body.result!=='success') fail(400,'Choose a demonstration result.');
-      finishPayment(payment,'demo');
+      await finishPayment(payment,'demo');
     } else if (gateway && info.method==='razorpay') {
       const paymentId=clean(req.body.razorpay_payment_id);
       if (!/^pay_[a-zA-Z0-9]+$/.test(paymentId) || req.body.razorpay_order_id!==payment.provider || !signed(payment.provider+'|'+paymentId,req.body.razorpay_signature,secret)) fail(403,'Could not verify payment signature.');
@@ -177,7 +184,7 @@ export function registerPayments(app,auth) {
       if (record.order_id!==payment.provider || record.amount!==payment.amount*100 || record.currency!=='INR') fail(409,'The payment does not match this order.');
       if (record.status==='failed') return res.json({id:payment.id,failed:true});
       if (record.status!=='captured') return res.status(202).json({id:payment.id,pending:true});
-      finishPayment(payment,gatewaySource);
+      await finishPayment(payment,gatewaySource);
     } else fail(403,'This payment cannot be confirmed.');
     res.json({id:payment.id});
   });

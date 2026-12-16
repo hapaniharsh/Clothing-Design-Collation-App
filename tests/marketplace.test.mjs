@@ -1,12 +1,16 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
+import pg from 'pg';
 import { setTimeout as delay } from 'node:timers/promises';
+
+const postgresTestUrl = process.env.TEST_POSTGRES_URL;
+const testStorage = process.env.TEST_STORAGE === 'mock';
 
 async function launchServer(directory,options={},mock='') {
   const listener=createServer();
@@ -14,7 +18,7 @@ async function launchServer(directory,options={},mock='') {
   const port=listener.address().port;
   await new Promise((done)=>listener.close(done));
   const origin='http://127.0.0.1:'+port;
-  const env={...process.env,PORT:String(port),HOST:'127.0.0.1',DATA_DIR:directory,DEMO_PAYMENTS:'true',ADMIN_EMAIL:'admin@mahalaxmi.test',ADMIN_PASSWORD:'admin-test-password',RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:'',APP_ORIGIN:origin,RESEND_API_KEY:'',PASSWORD_RESET_FROM:'',...options};
+  const env={...process.env,SUPABASE_DATABASE_URL:'',SUPABASE_STORAGE_BUCKET:'',PORT:String(port),HOST:'127.0.0.1',DATA_DIR:directory,DEMO_PAYMENTS:'true',ADMIN_EMAIL:'admin@mahalaxmi.test',ADMIN_PASSWORD:'admin-test-password',RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:'',APP_ORIGIN:origin,RESEND_API_KEY:'',PASSWORD_RESET_FROM:'',...options};
   const child=spawn(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(mock),'server/index.mjs'],{env,stdio:['ignore','pipe','pipe']});
   let output='';
   child.stderr.on('data',data=>{output+=data;});
@@ -42,13 +46,36 @@ before(async()=>{
     import { appendFileSync } from 'node:fs';
     import { resolve } from 'node:path';
     const fetchOriginal = globalThis.fetch;
-    globalThis.fetch = (url,options) => {
-      if (url !== 'https://api.resend.com/emails') return fetchOriginal(url,options);
-      appendFileSync(resolve(process.env.DATA_DIR,'reset-mail.jsonl'),options.body+'\\n');
-      return Promise.resolve(new Response(null,{status:200}));
+
+    const objects = new Map();
+    globalThis.fetch = async (url,options) => {
+      if (url === 'https://api.resend.com/emails') {
+        appendFileSync(resolve(process.env.DATA_DIR,'reset-mail.jsonl'),options.body+'\\n');
+        return new Response(null,{status:200});
+      }
+      const {origin,pathname} = new URL(url);
+      if (origin !== 'https://storage-fixture.test') return fetchOriginal(url,options);
+      if (new Headers(options.headers).get('apikey') !== 'test-storage-secret') return Response.json({message:'Unauthorized'},{status:401});
+      if (pathname === '/storage/v1/bucket/test-files') return Response.json({id:'test-files',public:false});
+      const prefix = '/storage/v1/object/test-files';
+      if (options.method === 'DELETE' && pathname === prefix) {
+        for (const key of JSON.parse(options.body).prefixes) objects.delete(key);
+        return Response.json([]);
+      }
+      if (!pathname.startsWith(prefix+'/')) throw new Error('Unexpected test storage endpoint');
+      const key = pathname.slice(prefix.length+1);
+      if (options.method === 'POST') {
+        objects.set(key,options.body);
+        return Response.json({Key:'test-files/'+key});
+      }
+      const data = objects.get(key);
+      return data ? new Response(data) : Response.json({code:'NoSuchKey',message:'Missing test object'},{status:404});
     };
   `;
-  ({child,origin}=await launchServer(directory,{RESEND_API_KEY:'test-only',PASSWORD_RESET_FROM:'accounts@mahalaxmi.test'},mailMock));
+  const storage = testStorage ? {
+    SUPABASE_URL:'https://storage-fixture.test',SUPABASE_SECRET_KEY:'test-storage-secret',SUPABASE_STORAGE_BUCKET:'test-files'
+  } : {};
+  ({child,origin}=await launchServer(directory,{...storage,SUPABASE_DATABASE_URL:postgresTestUrl ?? '',RESEND_API_KEY:'test-only',PASSWORD_RESET_FROM:'accounts@mahalaxmi.test'},mailMock));
 });
 after(async()=>{
   await stopServer(child);
@@ -65,6 +92,25 @@ function session(base=origin) {
     return response;
   };
 }
+async function openFixtureDatabase() {
+  if (postgresTestUrl) {
+    const client = new pg.Client({connectionString:postgresTestUrl});
+    await client.connect();
+    await client.query('SET search_path TO mtanish_private');
+    return {
+      get:async (sql,...params)=>(await client.query(sql,params)).rows[0],
+      run:(sql,...params)=>client.query(sql,params),
+      close:()=>client.end()
+    };
+  }
+  const db = new DatabaseSync(resolve(directory,'marketplace.sqlite'));
+  return {
+    get:(sql,...params)=>db.prepare(sql).get(...params),
+    run:(sql,...params)=>db.prepare(sql.replace('$1','?')).run(...params),
+    close:()=>db.close()
+  };
+}
+
 const register={name:'Test Customer',email:'customer@mahalaxmi.test',password:'unique-test-password'};
 test('payment capture and retries keep provider test orders private and fulfil them once',async()=>{
   const gatewayDirectory=mkdtempSync(resolve('data','test-gateway-'));
@@ -160,15 +206,15 @@ test('password recovery emails a single-use link and revokes old sessions',async
   const token=new URLSearchParams(link.hash.slice(1)).get('token');
   assert.match(token,/^[a-f0-9]{64}$/);
 
-  const database=new DatabaseSync(resolve(directory,'marketplace.sqlite'));
+  const database=await openFixtureDatabase();
   try {
-    const stored=database.prepare('SELECT token,expires FROM password_resets').get();
+    const stored=await database.get('SELECT token,expires FROM password_resets');
     assert.equal(stored.token,createHash('sha256').update(token).digest('hex'));
     assert.ok(stored.expires>Date.now());
-    database.prepare('UPDATE password_resets SET expires=?').run(Date.now()-1);
+    await database.run('UPDATE password_resets SET expires=$1',Date.now()-1);
     await reset(token,400);
   } finally {
-    database.close();
+    await database.close();
   }
   await forgot(email);
   const freshLink=new URL((await waitForMail(1)).text.split('\n\n')[1]);
@@ -188,16 +234,17 @@ test('entitlement, demo payment, cart, ZIP, credits, admin and account flows',as
   assert.ok(catalog.banners.length>=3);
   assert.ok(!('file' in catalog.products[0]));
   assert.equal(catalog.notifications.find(item=>item.id==='welcome').title,'Welcome to M Tanish');
-  const database=new DatabaseSync(resolve(directory,'marketplace.sqlite'));
+  const database=await openFixtureDatabase();
   try {
     const legacyTitle='Welcome to Mahalaxmi Design';
-    const title=database.prepare("SELECT json_extract(data,'$.title') AS title FROM catalog WHERE section='notifications' AND id='welcome'");
-    database.prepare("UPDATE catalog SET data=json_set(data,'$.title',?) WHERE section='notifications' AND id='welcome'").run(legacyTitle);
+    const query="SELECT data FROM catalog WHERE section='notifications' AND id='welcome'";
+    const stored=JSON.parse((await database.get(query)).data);
+    await database.run("UPDATE catalog SET data=$1 WHERE section='notifications' AND id='welcome'",JSON.stringify({...stored,title:legacyTitle}));
     const existing=await (await guest('/api/catalog')).json();
     assert.equal(existing.notifications.find(item=>item.id==='welcome').title,'Welcome to M Tanish');
-    assert.equal(title.get().title,legacyTitle);
+    assert.equal(JSON.parse((await database.get(query)).data).title,legacyTitle);
   } finally {
-    database.close();
+    await database.close();
   }
   await guest('/api/download/1706831',{status:401});
   await guest('/api/auth/register',{method:'POST',body:register,headers:{origin:'https://different-origin.example'},status:403});
@@ -246,7 +293,11 @@ test('entitlement, demo payment, cart, ZIP, credits, admin and account flows',as
   upload.append('image',new File([readFileSync('public/icon-192.png')],'sample.png',{type:'image/png'}));
   upload.append('original',new File([Buffer.from('paid original')],'sample.dst',{type:'application/octet-stream'}));
   upload.append('data',JSON.stringify({id:'test123',name:'Uploaded design',original:200,price:150,format:'DST',type:'Test',category:'category-1'}));
-  await administrator('/api/admin/catalog/products',{method:'POST',body:upload});
+  const uploaded = await (await administrator('/api/admin/catalog/products',{method:'POST',body:upload})).json();
+  const image = await guest(uploaded.image);
+  assert.equal(image.headers.get('content-type'),'image/png');
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()),readFileSync('public/icon-192.png'));
+  if (testStorage) assert.equal(existsSync(resolve(directory,'images',uploaded.image.split('/').at(-1))),false);
   await customer('/api/download/test123',{status:403});
   const otherPayment=await (await other('/api/payments',{method:'POST',body:{method:'demo',item:'test123'}})).json();
   await other('/api/payments/'+otherPayment.id+'/verify',{method:'POST',body:{result:'success'}});
@@ -338,3 +389,45 @@ test('entitlement, demo payment, cart, ZIP, credits, admin and account flows',as
   assert.equal(await (await customer('/api/me')).json(),null);
 });
 
+
+test('SQLite import preserves existing sessions, wallet, favourites and purchased downloads', {
+  skip: !process.env.TEST_POSTGRES_IMPORT_URL
+}, async () => {
+  const target = process.env.TEST_POSTGRES_IMPORT_URL;
+  const fixtureDirectory = mkdtempSync(resolve('data','test-import-'));
+  const account = {...register,email:'migration@mahalaxmi.test'};
+  let server;
+  try {
+    server = await launchServer(fixtureDirectory);
+    const customer = session(server.origin);
+    const administrator = session(server.origin);
+    const registered = await customer('/api/auth/register',{method:'POST',body:account});
+    const cookie = registered.headers.get('set-cookie').split(';')[0];
+    const user = await registered.json();
+    await administrator('/api/auth/login',{method:'POST',body:{email:'admin@mahalaxmi.test',password:'admin-test-password'}});
+    await administrator('/api/admin/users/'+user.id,{method:'PATCH',body:{adjustment:500,description:'Migration test credit'},status:204});
+    await customer('/api/lists/favourites/1706831',{method:'PUT',body:{active:true},status:204});
+    await customer('/api/payments',{method:'POST',body:{method:'wallet',item:'1706831',walletAttempt:randomUUID()}});
+    await stopServer(server.child);
+
+    const command = ['server/setup-postgres.mjs','--from-sqlite',resolve(fixtureDirectory,'marketplace.sqlite')];
+    const env = {...process.env,SUPABASE_DATABASE_URL:target};
+    execFileSync(process.execPath,command,{env,stdio:'pipe'});
+    assert.throws(()=>execFileSync(process.execPath,command,{env,stdio:'pipe'}),/requires an empty destination/);
+
+    server = await launchServer(fixtureDirectory,{SUPABASE_DATABASE_URL:target});
+    const restored = session(server.origin);
+    const me = await (await restored('/api/me',{headers:{cookie}})).json();
+    assert.equal(me.user.id,user.id);
+    assert.equal(me.user.wallet,275);
+    assert.deepEqual(me.favourites,['1706831']);
+    assert.equal(me.orders[0].item,'1706831');
+    assert.equal(me.walletTransactions.length,2);
+    await restored('/api/auth/login',{method:'POST',body:{email:account.email,password:account.password}});
+    const download = await restored('/api/download/1706831');
+    assert.match(download.headers.get('content-disposition'),/demo.zip/);
+  } finally {
+    await stopServer(server?.child);
+    rmSync(fixtureDirectory,{recursive:true,force:true});
+  }
+});
