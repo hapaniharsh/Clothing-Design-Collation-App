@@ -20,7 +20,15 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS transactions (id TEXT PRIMARY KEY, user TEXT REFERENCES users(id) ON DELETE CASCADE, description TEXT, amount INTEGER, method TEXT, date TEXT);
   CREATE TABLE IF NOT EXISTS payments (id TEXT PRIMARY KEY, user TEXT REFERENCES users(id) ON DELETE SET NULL, data TEXT, amount INTEGER, provider TEXT UNIQUE, status TEXT NOT NULL, date TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS auth_attempts (key TEXT PRIMARY KEY, count INTEGER, expires INTEGER);
+  CREATE TABLE IF NOT EXISTS password_resets (
+    token TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS password_resets_by_user ON password_resets(user,expires);
   CREATE TABLE IF NOT EXISTS newsletter_subscriptions (email TEXT PRIMARY KEY, created TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS contact_messages (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL,
+    phone TEXT NOT NULL, comment TEXT NOT NULL, created TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS profile_avatars (user TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, mime TEXT NOT NULL, image BLOB NOT NULL);
   CREATE TABLE IF NOT EXISTS reviews (
     id TEXT PRIMARY KEY, user TEXT REFERENCES users(id) ON DELETE CASCADE,
@@ -31,6 +39,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS pending_payments_by_user ON payments(user,date) WHERE status='pending';
   CREATE INDEX IF NOT EXISTS marketplace_lists_by_kind ON lists(kind,item);
   CREATE INDEX IF NOT EXISTS orders_by_user_date ON purchases(user,created);
+  CREATE INDEX IF NOT EXISTS transactions_by_user_date ON transactions(user,date);
 `);
 const all = (sql,...params) => db.prepare(sql).all(...params);
 const one = (sql,...params) => db.prepare(sql).get(...params);
@@ -45,6 +54,9 @@ if (!all('PRAGMA table_info(entitlements)').some(column=>column.name==='source')
 }
 if (!all('PRAGMA table_info(purchases)').some(column=>column.name==='revoked')) {
   db.exec('ALTER TABLE purchases ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0');
+}
+if (!all('PRAGMA table_info(transactions)').some(column=>column.name==='product_name')) {
+  db.exec("ALTER TABLE transactions ADD COLUMN product_name TEXT NOT NULL DEFAULT ''");
 }
 const find = (section,key) => {
   const row = one('SELECT data FROM catalog WHERE section=? AND id=?',section,key);

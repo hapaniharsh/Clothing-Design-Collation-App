@@ -17,7 +17,8 @@ const directory=mkdtempSync(resolve('data','browser-'));
 const env={
   ...process.env,PORT:String(port),HOST:'127.0.0.1',DATA_DIR:directory,DEMO_PAYMENTS:'true',
   ADMIN_EMAIL:'browser-admin@mahalaxmi.test',ADMIN_PASSWORD:'browser-admin-test-password',
-  RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:''
+  APP_ORIGIN:'http://127.0.0.1:'+port,COOKIE_SECURE:'false',TRUST_PROXY:'',
+  RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:'',RESEND_API_KEY:'',PASSWORD_RESET_FROM:''
 };
 const server=spawn(executable,['server/index.mjs'],{env,stdio:['ignore','pipe','inherit']});
 try {

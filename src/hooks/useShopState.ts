@@ -6,10 +6,11 @@ import { ApiError } from '../services/api';
 
 const guestKey='mahalaxmi-guest';
 const listKinds=['cart','favourites','read'] as const;
+const storedIds=(value:unknown)=>Array.isArray(value) ? [...new Set(value.filter((item):item is string=>typeof item==='string'&&item.length>0))] : [];
 const guestLists = (): Record<ListKind,string[]> => {
   try {
     const raw=JSON.parse(localStorage.getItem(guestKey)||'{}');
-    return {cart:Array.isArray(raw.cart)?raw.cart:[],favourites:Array.isArray(raw.favourites)?raw.favourites:[],read:Array.isArray(raw.read)?raw.read:[]};
+    return {cart:storedIds(raw?.cart),favourites:storedIds(raw?.favourites),read:storedIds(raw?.read)};
   } catch {return {cart:[],favourites:[],read:[]};}
 };
 const listPath=(kind:ListKind,id:string)=>'/lists/'+kind+'/'+encodeURIComponent(id);
@@ -29,6 +30,7 @@ export function useShopState() {
   const toastTimer=useRef<number>(undefined);
   const downloadTimer=useRef<number>(undefined);
   const accountRequest=useRef<{controller:AbortController;result:Promise<void>}>(undefined);
+  const catalogRequest=useRef<Promise<void>>(undefined);
   const navigate=useNavigate();
   const location=useLocation();
   const notify=useCallback((text:string)=>{
@@ -36,7 +38,12 @@ export function useShopState() {
     if(toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current=window.setTimeout(()=>setToast(''),3600);
   },[]);
-  const refreshCatalog=useCallback(async()=>setCatalog(await api<Catalog>('/catalog')),[]);
+  const refreshCatalog=useCallback(()=>{
+    if(!catalogRequest.current) {
+      catalogRequest.current=api<Catalog>('/catalog').then(setCatalog).finally(()=>{catalogRequest.current=undefined;});
+    }
+    return catalogRequest.current;
+  },[]);
   const refresh=useCallback((fresh=false)=>{
     if(!fresh&&accountRequest.current) return accountRequest.current.result;
     accountRequest.current?.controller.abort();
@@ -81,9 +88,14 @@ export function useShopState() {
       setLoading(false);
     });
     const sync=()=>void refresh().catch(()=>undefined);
+    const syncGuest=(event:StorageEvent)=>{
+      if(event.key===guestKey||event.key===null) setGuest(guestLists());
+    };
     window.addEventListener('focus',sync);
+    window.addEventListener('storage',syncGuest);
     return()=>{
       window.removeEventListener('focus',sync);
+      window.removeEventListener('storage',syncGuest);
       accountRequest.current?.controller.abort();
       window.clearTimeout(toastTimer.current);
       window.clearTimeout(downloadTimer.current);

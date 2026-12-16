@@ -19,7 +19,11 @@ export type User = { id: string; name: string; email: string; phone: string; wal
 export type Order = { id: string; item: string; title: string; image: string; format: string; created: string; source: string; amount: number; downloaded: number; revoked: number; email?: string };
 export type Credit = { id: string; name: string; remaining: number; expires: string; source: string };
 export type Transaction = { id: string; description: string; amount: number; method: string; date: string; email?: string };
-export type Account = { user: User; cart: string[]; favourites: string[]; read: string[]; orders: Order[]; credits: Credit[]; transactions: Transaction[] };
+export type WalletTransaction = Transaction & {
+  kind:'added'|'purchase'|'refund'|'adjustment'; productName:string; remainingBalance:number;
+  status:'successful'|'pending'|'failed';
+};
+export type Account = { user: User; cart: string[]; favourites: string[]; read: string[]; orders: Order[]; credits: Credit[]; walletTransactions:WalletTransaction[] };
 export type PayTarget = { item?: string; packageId?: string };
 export type PayMethod = 'demo' | 'razorpay' | 'wallet' | 'credits';
 export const emptyCatalog: Catalog = { products: [], bulk: [], categories: [], packages: [], banners: [], notifications: [], settings: [], payment: 'disabled' };

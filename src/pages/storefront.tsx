@@ -1,23 +1,30 @@
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
-import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, Copy, Download, Grid2X2, Heart, Layers3, Maximize2, PackagePlus, Plus, Search, Share2, ShoppingBag, X } from 'lucide-react';
+import { ArrowDown, ArrowDownUp, ArrowRight, CalendarDays, Copy, Download, Flame, Grid2X2, Heart, Layers3, Maximize2, PackagePlus, Plus, Search, Share2, ShoppingBag, Sparkles, X } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ActionLink, BackLink, Brand, DesignCard, DesignGrid, Empty, IconButton, Modal, PageTitle, Qr } from '../components';
 import { useShop } from '../context';
+import { useStorefrontMetrics } from '../hooks/useStorefrontMetrics';
 import { downloadUrl, message, money, searchDesigns, type Review } from '../model';
 
-export function SearchBar({autoFocus=false}:{autoFocus?:boolean}) {
+export function SearchBar({autoFocus=false,path='/designs'}:{autoFocus?:boolean;path?:string}) {
   const [params]=useSearchParams();
   const navigate=useNavigate();
   const active=params.get('q')||'';
   const [query,setQuery]=useState(active);
   useEffect(()=>setQuery(active),[active]);
+  const search=(value:string)=>{
+    const next=new URLSearchParams(path==='/product-design'?params:undefined);
+    if(value.trim()) next.set('q',value.trim());
+    else next.delete('q');
+    navigate({pathname:path,search:next.toString()});
+  };
   return <form className="search" role="search" onSubmit={event=>{
     event.preventDefault();
-    navigate(query.trim() ? '/designs?q='+encodeURIComponent(query.trim()) : '/designs');
+    search(query);
   }}>
     <Search size={21} aria-hidden="true" />
-    <input autoFocus={autoFocus} type="text" aria-label="Search designs" placeholder="Search embroidery designs..." value={query} onChange={event=>setQuery(event.target.value)} />
-    {query ? <IconButton label="Clear search" onClick={()=>{setQuery('');if(active) navigate('/designs');}}><X size={19}/></IconButton> : <span className="search-hint">Design no., category, format</span>}
+    <input ref={autoFocus ? input=>{input?.setAttribute('autofocus','');} : undefined} type="text" aria-label="Search designs" placeholder="Search embroidery designs..." value={query} onChange={event=>setQuery(event.target.value)} />
+    {query ? <IconButton label="Clear search" onClick={()=>{setQuery('');if(active) search('');}}><X size={19}/></IconButton> : <span className="search-hint">Design no., category, format</span>}
   </form>;
 }
 export function Carousel({reviews}:{reviews:Review[]}) {
@@ -68,53 +75,112 @@ export function Carousel({reviews}:{reviews:Review[]}) {
       </ActionLink></div>;
     })}
     {!!reviews.length&&<Link className="hero-reviews" to="/reviews"><span className="hero-avatars" aria-hidden="true">{reviews.slice(0,3).map(review=><b key={review.id}>{review.avatar?<img src={review.avatar} alt=""/>:review.name[0]}</b>)}</span><span>Verified customer reviews</span></Link>}
-    {entries.length>1&&<><div className="carousel-dots" aria-label="Choose promotion">{entries.map((entry,i)=><button key={entry.id} type="button" aria-label={'Show promotion '+(i+1)} aria-current={i===active} onClick={()=>setIndex(i)}/>)}</div><div className="carousel-arrows"><IconButton label="Previous banner" onClick={()=>move(-1)}><ChevronLeft size={20}/></IconButton><IconButton label="Next banner" onClick={()=>move(1)}><ChevronRight size={20}/></IconButton></div></>}
+    {entries.length>1&&<div className="carousel-dots" aria-label="Choose promotion">{entries.map((entry,i)=><button key={entry.id} type="button" aria-label={'Show promotion '+(i+1)} aria-current={i===active} onClick={()=>setIndex(i)}/>)}</div>}
   </section>;
 }
-export function Browse({mode='designs'}:{mode?:'designs'|'bulk'|'category'}) {
-  const {catalog,loading}=useShop();
-  const {category}=useParams();
+const productFilters=[
+  {id:'popular',title:'Top Selling',icon:Flame},
+  {id:'week',title:'This Week',icon:CalendarDays},
+  {id:'new',title:'New Arrivals',icon:Sparkles},
+  {id:'favourites',title:'Customer Favourites',icon:Heart},
+  {id:'collections',title:'Latest Collections',icon:Layers3},
+] as const;
+type ProductFilter=typeof productFilters[number]['id'];
+
+export function Browse({mode='designs'}:{mode?:'designs'|'bulk'|'products'}) {
+  const {catalog,loading,refreshCatalog,account,favourites}=useShop();
   const [params,setParams]=useSearchParams();
-  const [sort,setSort]=useState('latest');
+  const [sort,setSort]=useState('default');
   const [limit,setLimit]=useState(10);
-  const selected=category||params.get('category')||'';
+  const categoryRow=useRef<HTMLDivElement>(null);
+  const allProducts=mode==='products';
+  const metrics=useStorefrontMetrics(allProducts);
+  const filter=allProducts ? productFilters.find(item=>item.id===params.get('filter'))?.id : undefined;
+  const category=params.get('category')||'';
+  const group=catalog.categories.find(item=>item.id===category);
+  const selected=allProducts ? group?.id||'' : category;
   const query=params.get('q')||'';
-  const group=catalog.categories.find(item=>item.id===selected);
-  const source=mode==='bulk' ? catalog.bulk : query || mode==='category' ? [...catalog.products,...catalog.bulk] : catalog.products;
-  const designs=searchDesigns(source.filter(design=>!selected||design.category===selected),query,catalog.categories);
-  designs.sort((first,second)=>sort==='latest' ? (second.createdAt||'').localeCompare(first.createdAt||'') : sort==='low' ? first.price-second.price : second.price-first.price);
+  useEffect(()=>{
+    if(allProducts) void refreshCatalog().catch(()=>undefined);
+  },[allProducts,refreshCatalog]);
+  useEffect(()=>{
+    const row=categoryRow.current;
+    const card=row?.querySelector('[aria-pressed="true"]');
+    if(!row||!card) return;
+    const bounds=row.getBoundingClientRect();
+    const option=card.getBoundingClientRect();
+    if(option.left<bounds.left) row.scrollLeft+=option.left-bounds.left;
+    else if(option.right>bounds.right) row.scrollLeft+=option.right-bounds.right;
+  },[selected]);
+  const source=mode==='bulk'||filter==='collections' ? catalog.bulk : allProducts||query ? [...catalog.products,...catalog.bulk] : catalog.products;
+  const eligible=source.filter(design=>{
+    if(selected&&design.category!==selected) return false;
+    if(filter==='week') return !!metrics?.[design.id]?.weekly;
+    if(filter==='favourites') return !!metrics?.[design.id]?.favourites||favourites.includes(design.id);
+    return true;
+  });
+  const designs=searchDesigns(eligible,query,catalog.categories);
+  const favouriteCount=(id:string)=>(metrics?.[id]?.favourites||0)+Number(!account&&favourites.includes(id));
+  if(filter==='new'||filter==='collections') designs.reverse();
+  designs.sort((first,second)=>{
+    if(sort==='low') return first.price-second.price;
+    if(sort==='high') return second.price-first.price;
+    if(filter==='popular') return (metrics?.[second.id]?.sold||0)-(metrics?.[first.id]?.sold||0);
+    if(filter==='week') return (metrics?.[second.id]?.weekly||0)-(metrics?.[first.id]?.weekly||0);
+    if(filter==='favourites') return favouriteCount(second.id)-favouriteCount(first.id);
+    return (second.createdAt||'').localeCompare(first.createdAt||'');
+  });
+  const waitingForMetrics=!metrics&&(filter==='popular'||filter==='week'||filter==='favourites');
   const change=(id:string)=>{
     const next=new URLSearchParams(params);
     if(id) next.set('category',id);
-    else next.delete('category');
+    else {
+      next.delete('category');
+      if(allProducts) next.delete('q');
+    }
     setLimit(10);
     setParams(next,{preventScrollReset:true});
   };
+  const changeProductFilter=(id:ProductFilter)=>{
+    const next=new URLSearchParams(params);
+    if(filter===id) next.delete('filter');
+    else next.set('filter',id);
+    setSort('default');
+    setParams(next,{preventScrollReset:true});
+  };
   return <>
-    <SearchBar/>
-    {mode==='category'&&<BackLink to="/categories" label="All categories"/>}
+    {allProducts&&<>
+      <PageTitle title="Product Design"/>
+      <section className="product-categories" aria-labelledby="product-categories-title">
+        <h2 id="product-categories-title">Categories</h2>
+        <div className="product-category-row" ref={categoryRow}>
+          <button className="category-card" type="button" aria-pressed={!selected} onClick={()=>change('')}>
+            <span className="category-preview"><Grid2X2 size={31} aria-hidden="true"/></span><span>All Designs</span>
+          </button>
+          {catalog.categories.map(item=><button className="category-card" type="button" key={item.id} aria-pressed={item.id===selected} onClick={()=>change(item.id)}>
+            {item.image ? <img src={item.image} alt="" loading="lazy"/> : <Brand compact/>}
+            <span>{item.name}</span>
+          </button>)}
+        </div>
+      </section>
+    </>}
+    <SearchBar path={allProducts ? '/product-design' : '/designs'}/>
     <section className="catalog-section" id="designs">
-      <div className="catalog-heading"><div><h2>{query ? 'Search results' : mode==='bulk' ? 'Bulk Designs' : group && mode==='category' ? group.name : 'All Designs'}</h2><p>{query ? `Results for “${query}”` : mode==='bulk' ? 'Shop curated collections of machine embroidery designs.' : 'Browse the machine embroidery catalog.'}</p></div>
-      <label className="sort"><ArrowDownUp size={17}/><span className="sr-only">Sort designs</span><select value={sort} onChange={event=>setSort(event.target.value)}><option value="latest">Latest first</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></label></div>
-      {mode!=='category'&&<div className="filters" aria-label="Filter by category"><button className={!selected?'selected':''} onClick={()=>change('')} type="button"><Grid2X2 size={15}/> All Designs</button>{catalog.categories.map(item=><button type="button" key={item.id} className={item.id===selected?'selected':''} onClick={()=>change(item.id)}>{item.name}</button>)}</div>}
-      {loading&&!designs.length ? <div className="loading" role="status">Loading designs…</div> : <DesignGrid designs={designs.slice(0,limit)}/>}
-      {designs.length>limit&&<button type="button" className="button outline more" onClick={()=>setLimit(current=>current+10)}>Load more designs <ArrowDown size={17}/></button>}
+      <div className="catalog-heading"><div><h2>{query ? 'Search results' : allProducts ? 'Products' : mode==='bulk' ? 'Bulk Designs' : 'All Designs'}</h2><p>{query ? `Results for “${query}”` : group && allProducts ? group.name : mode==='bulk' ? 'Shop curated collections of machine embroidery designs.' : 'Browse the machine embroidery catalog.'}</p></div>
+      <label className="sort"><ArrowDownUp size={17}/><span className="sr-only">Sort designs</span><select value={sort} onChange={event=>setSort(event.target.value)}><option value="default">{filter&&filter!=='new'&&filter!=='collections'?'Filter order':'Latest first'}</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></label></div>
+      {allProducts&&<div className="design-tabs" role="group" aria-label="Product filters">{productFilters.map(({id,title,icon:Icon})=>
+        <button type="button" key={id} aria-pressed={filter===id} onClick={()=>changeProductFilter(id)}><Icon size={17} strokeWidth={1.7} aria-hidden="true"/>{title}</button>
+      )}</div>}
+      {!allProducts&&<div className="filters" aria-label="Filter by category"><button className={!selected?'selected':''} onClick={()=>change('')} type="button"><Grid2X2 size={15}/> All Designs</button>{catalog.categories.map(item=><button type="button" key={item.id} className={item.id===selected?'selected':''} onClick={()=>change(item.id)}>{item.name}</button>)}</div>}
+      {waitingForMetrics||loading&&!designs.length ? <div className="loading" role="status">Loading designs…</div> : <DesignGrid designs={allProducts ? designs : designs.slice(0,limit)} showDetails={allProducts} showActions={allProducts}/>}
+      {!allProducts&&designs.length>limit&&<button type="button" className="button outline more" onClick={()=>setLimit(current=>current+10)}>Load more designs <ArrowDown size={17}/></button>}
     </section>
   </>;
-}
-export function Categories() {
-  const {catalog}=useShop();
-  return <><SearchBar/><PageTitle title="Categories" description="Browse embroidery designs by category."/><div className="design-grid category-grid">
-    {catalog.categories.map(category=><Link className="category-card" key={category.id} to={'/categories/'+category.id}>
-      {category.image ? <img src={category.image} alt="" loading="lazy"/> : <Brand compact/>}
-      <span>{category.name}<ArrowUpRight size={18}/></span>
-    </Link>)}
-  </div>{!catalog.categories.length&&<Empty title="No categories found"/>}</>;
 }
 export function QuickActions() {
   const [open,setOpen]=useState(false);
   return <div className="quick-wrap">
-    {open&&<div className="quick-menu"><Link to="/packages" onClick={()=>setOpen(false)}><PackagePlus size={18}/> Buy Package</Link><Link to="/favourites" onClick={()=>setOpen(false)}><Heart size={18}/> Favourite</Link><Link to="/bulk" onClick={()=>setOpen(false)}><Layers3 size={18}/> Bulk Design</Link></div>}
+    {open&&<div className="quick-menu"><Link to="/packages" onClick={()=>setOpen(false)}><PackagePlus size={18}/> Buy Package</Link><Link to="/favourites" onClick={()=>setOpen(false)}><Heart size={18}/> Favourite</Link><Link to="/bulk" onClick={()=>setOpen(false)}><Layers3 size={18}/> Bulk Packs</Link></div>}
     <IconButton label={open?'Close quick actions':'Quick actions'} className="quick-button" onClick={()=>setOpen(current=>!current)}>{open ? <X size={24}/> : <Plus size={26}/>}</IconButton>
   </div>;
 }

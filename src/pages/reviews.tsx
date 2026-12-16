@@ -18,7 +18,7 @@ export function ReviewsPage() {
   const [error,setError]=useState('');
   useEffect(()=>{void api<Review[]>('/reviews').then(setReviews).catch(error=>setError(message(error)));},[]);
   return <><PageTitle title="Customer Reviews" description="Read feedback from verified buyers."/>
-    {reviews?.length ? <ReviewCards reviews={reviews}/> : <Empty title={error||(!reviews?'Loading reviews…':'No verified reviews yet')} action={<Link className="button outline" to="/downloads">View My Orders</Link>}/>}
+    {reviews?.length ? <ReviewCards reviews={reviews}/> : <Empty title={error||(!reviews?'Loading reviews…':'No verified reviews yet')} action={<Link className="button outline" to="/orders">View My Orders</Link>}/>}
   </>;
 }
 

@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowRight, ChevronDown, Facebook, Instagram, Mail, MapPin, MessageCircle, Phone, Send, Youtube } from 'lucide-react';
+import { ArrowRight, ChevronDown, Facebook, Instagram, Mail, MessageCircle, Youtube } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Brand } from '../components';
 import { useShop } from '../context';
@@ -36,17 +36,9 @@ export function HomeFooter() {
       <div className="footer-about"><Link to="/" aria-label={brandName+' home'}><Brand/></Link><p>Machine embroidery designs, stitch previews, and downloadable files for your next creation.</p>
         <div className="footer-socials">{socials.filter(social=>social.href).map(({title,href,icon:Icon})=><a href={href} key={title} target="_blank" rel="noreferrer" aria-label={title}><Icon size={17}/></a>)}</div>
       </div>
-      <FooterColumn title="Shop"><Link to="/categories">Categories</Link><Link to="/bulk">Bulk Design</Link><Link to="/designs">Latest Designs</Link><Link to="/packages">Buy Package</Link></FooterColumn>
-      <FooterColumn title="My Account"><Link to="/profile">My Profile</Link><Link to="/wallet">My Balance</Link><Link to="/downloads">My Orders</Link><Link to="/favourites">Favourite</Link><Link to="/downloads">Download</Link></FooterColumn>
-      <FooterColumn title="Legal"><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms &amp; Conditions</Link><Link to="/contact">Help and Support</Link></FooterColumn>
-      <FooterColumn title="Contact">
-        {company?.address&&<p><MapPin size={15}/>{company.address}</p>}
-        {company?.phone&&<a href={'tel:'+company.phone}><Phone size={15}/>{company.phone}</a>}
-        {company?.email&&<a href={'mailto:'+company.email}><Mail size={15}/>{company.email}</a>}
-        {company?.telegram&&<a href={company.telegram} target="_blank" rel="noreferrer"><Send size={15}/>Telegram</a>}
-        {company?.whatsapp&&<a href={company.whatsapp} target="_blank" rel="noreferrer"><MessageCircle size={15}/>WhatsApp</a>}
-        <Link to="/contact">Contact &amp; support</Link>
-      </FooterColumn>
+      <FooterColumn title="Shop"><Link to="/">Home</Link><Link to="/product-design">Product Design</Link><Link to="/product-design?filter=popular">Top Selling</Link><Link to="/product-design?filter=new">New Arrivals</Link><Link to="/product-design?filter=collections">Latest Collections</Link></FooterColumn>
+      <FooterColumn title="My Account"><Link to="/profile">My Profile</Link><Link to="/wallet">My Balance</Link><Link to="/orders">My Orders</Link><Link to="/favourites">Favourite Designs</Link></FooterColumn>
+      <FooterColumn title="Help &amp; Legal"><Link to="/contact">Help &amp; Contact</Link><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms &amp; Conditions</Link></FooterColumn>
     </div>
     <div className="footer-copyright">© {new Date().getFullYear()} {brandName}. All rights reserved.</div>
   </footer>;

@@ -1,10 +1,494 @@
 import { test, expect } from '@playwright/test';
 
-const pages=['/bulk','/categories','/categories/category-1','/design/1706831','/bulk/150091','/cart','/packages','/notifications','/downloads','/reviews','/favourites','/login','/register','/privacy','/terms','/contact','/rate','/how-to-use','/telegram','/wallet','/profile','/delete-account','/admin','/payment/success','/payment/failure'];
+const pages=['/product-design','/bulk','/categories','/categories/category-1','/design/1706831','/bulk/150091','/cart','/packages','/notifications','/orders','/downloads','/reviews','/favourites','/login','/register','/forgot-password','/reset-password','/privacy','/terms','/contact','/rate','/how-to-use','/telegram','/wallet','/profile','/delete-account','/admin','/payment/success','/payment/failure','/payment/cancelled','/payment/pending'];
+const mainLinks=['Home','Product Design','Favourite Designs'];
 const viewports=[
-  [320,740,2],[360,800,2],[390,844,2],[768,1024,3],
+  [320,740,2],[360,800,2],[375,812,2],[390,844,2],[425,900,2],[768,1024,3],
   [1024,900,4],[1366,900,4],[1440,1050,4],[1920,1080,4],
 ];
+test.describe('Product Design catalog',()=>{
+  test.use({serviceWorkers:'block'});
+  test('Product Design lists the entire catalog and opens product details',async({page})=>{
+    await page.setViewportSize({width:1100,height:900});
+    const catalog=await (await page.request.get('/api/catalog')).json();
+    const category={...catalog.categories[0],id:'new-browser-category',name:'Newly added category'};
+    const product={...catalog.products[0],id:'new-browser-design',name:'Newly added design',category:category.id};
+    const nav=page.getByRole('navigation',{name:'Main navigation'});
+    await Promise.all([page.waitForResponse('**/api/catalog'),page.goto('/')]);
+    await page.route('**/api/catalog',route=>route.fulfill({json:{...catalog,categories:[...catalog.categories,category],products:[...catalog.products,product]}}));
+    await expect(nav.getByRole('link')).toHaveText(mainLinks);
+    const productNav=nav.getByRole('link',{name:'Product Design',exact:true});
+    await productNav.click();
+    await expect(productNav).toHaveAttribute('aria-current','page');
+    await expect(page.getByRole('heading',{name:'Product Design'})).toBeVisible();
+    const categoryOptions=page.getByRole('region',{name:'Categories'});
+    const allDesigns=categoryOptions.getByRole('button',{name:'All Designs',exact:true});
+    await expect(allDesigns).toHaveAttribute('aria-pressed','true');
+    await expect(categoryOptions.getByRole('button')).toHaveCount(catalog.categories.length+2);
+    const cards=page.locator('.design-card');
+    await expect(cards).toHaveCount(catalog.products.length+catalog.bulk.length+1);
+    const urls=await cards.locator('.card-image').evaluateAll(links=>links.map(link=>link.getAttribute('href')));
+    expect(urls.sort()).toEqual([...catalog.products,product,...catalog.bulk].map(design=>(design.items?'/bulk/':'/design/')+encodeURIComponent(design.id)).sort());
+    const newCard=cards.filter({hasText:product.name});
+    await expect(newCard.locator('img')).toHaveAttribute('src',product.image);
+    await expect(newCard.locator('.card-caption')).toContainText(product.format);
+    const newCategory=categoryOptions.getByRole('button',{name:category.name,exact:true});
+    await expect(newCategory.locator('img')).toHaveAttribute('src',category.image);
+    await newCategory.click();
+    await expect(newCategory).toHaveAttribute('aria-pressed','true');
+    await expect(page).toHaveURL('/product-design?category='+category.id);
+    await expect(cards).toHaveCount(1);
+    await expect(newCard).toBeVisible();
+    await allDesigns.click();
+    await expect(cards).toHaveCount(catalog.products.length+catalog.bulk.length+1);
+    await newCard.locator('.card-image').click();
+    await expect(page).toHaveURL('/design/'+product.id);
+    await expect(page.getByRole('heading',{name:product.name,exact:true})).toBeVisible();
+    await expect(productNav).toHaveAttribute('aria-current','page');
+  });
+  test('Home ranks products by sales and Product Design combines all five filters with categories',async({page})=>{
+    await page.setViewportSize({width:1280,height:900});
+    const catalog=await (await page.request.get('/api/catalog')).json();
+    const [recent,bestseller]=catalog.products;
+    const weekly=catalog.products.find(product=>product.category===recent.category&&product.id!==recent.id);
+    const bestsellerPack=catalog.bulk.find(pack=>pack.category!==recent.category);
+    const products=catalog.products.map(product=>product.id===recent.id?{...product,createdAt:'2026-01-01T00:00:00Z'}:product);
+    await page.route('**/api/catalog',route=>route.fulfill({json:{...catalog,products}}));
+    await page.route('**/api/storefront',route=>route.fulfill({json:{metrics:{
+      [recent.id]:{sold:2,favourites:7},[bestseller.id]:{sold:22,weekly:4},[weekly.id]:{sold:9,weekly:3},[bestsellerPack.id]:{sold:23},
+    }}}));
+    await page.goto('/');
+    await expect(page.getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
+    await expect(page.getByRole('group',{name:'Product filters'})).toHaveCount(0);
+    const featured=page.locator('.featured-card .card-image');
+    await expect(featured.nth(0)).toHaveAttribute('href','/bulk/'+bestsellerPack.id);
+    await expect(featured.nth(1)).toHaveAttribute('href','/design/'+bestseller.id);
+    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Product Design',exact:true}).click();
+    const filters=page.getByRole('group',{name:'Product filters'});
+    await expect(filters.getByRole('button')).toHaveText(['Top Selling','This Week','New Arrivals','Customer Favourites','Latest Collections']);
+    await expect(filters.locator('[aria-pressed="true"]')).toHaveCount(0);
+    const cards=page.locator('.design-grid .card-image');
+    const firstDesign=id=>expect(cards.first()).toHaveAttribute('href','/design/'+id);
+    await expect(cards).toHaveCount(products.length+catalog.bulk.length);
+    await filters.getByRole('button',{name:'Top Selling'}).click();
+    await expect(cards.first()).toHaveAttribute('href','/bulk/'+bestsellerPack.id);
+    const selectedCategory=catalog.categories.find(category=>category.id===recent.category);
+    await page.getByRole('region',{name:'Categories'}).getByRole('button',{name:selectedCategory.name,exact:true}).click();
+    await firstDesign(weekly.id);
+    await filters.getByRole('button',{name:'This Week'}).click();
+    await expect(cards).toHaveCount(1);
+    await firstDesign(weekly.id);
+    await filters.getByRole('button',{name:'New Arrivals'}).click();
+    await firstDesign(recent.id);
+    await filters.getByRole('button',{name:'Customer Favourites'}).click();
+    await expect(cards).toHaveCount(1);
+    await firstDesign(recent.id);
+    const collections=filters.getByRole('button',{name:'Latest Collections'});
+    await collections.click();
+    await expect(collections).toHaveAttribute('aria-pressed','true');
+    expect(await cards.evaluateAll(links=>links.map(link=>link.getAttribute('href')).sort())).toEqual(catalog.bulk.filter(pack=>pack.category===selectedCategory.id).map(pack=>'/bulk/'+pack.id).sort());
+    await collections.click();
+    await expect(cards).toHaveCount([...products,...catalog.bulk].filter(product=>product.category===selectedCategory.id).length);
+    await page.setViewportSize({width:320,height:740});
+    expect(await filters.evaluate(row=>row.scrollWidth>row.clientWidth)).toBeTruthy();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+});
+test('legacy category links open the merged catalog with mobile filters and product actions',async({page})=>{
+  await page.setViewportSize({width:320,height:740});
+  const category='category-1';
+  const catalog=await (await page.request.get('/api/catalog')).json();
+  await page.goto('/categories/'+category);
+  await expect(page).toHaveURL('/product-design?category='+category);
+  const section=page.getByRole('region',{name:'Categories'});
+  await expect(section.getByRole('button',{name:catalog.categories.find(item=>item.id===category).name})).toHaveAttribute('aria-pressed','true');
+  const row=section.locator('.product-category-row');
+  expect(await row.evaluate(element=>element.scrollWidth>element.clientWidth)).toBeTruthy();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const cards=page.locator('.design-card');
+  await expect(cards).toHaveCount([...catalog.products,...catalog.bulk].filter(design=>design.category===category).length);
+  await expect(page.locator('.design-grid')).toHaveCSS('grid-template-columns',/^\S+ \S+$/);
+  expect((await row.boundingBox()).y).toBeLessThan((await cards.first().boundingBox()).y);
+  const card=cards.filter({has:page.locator('.card-image[href="/design/1706831"]')});
+  await card.getByRole('button',{name:/Save .+ to favourites/}).click();
+  await expect(card.getByRole('button',{name:/Remove .+ from favourites/})).toBeVisible();
+  await card.getByRole('button',{name:'Add to Cart'}).click();
+  await expect(card.getByRole('link',{name:'View Cart'})).toHaveAttribute('href','/cart');
+  await card.getByRole('button',{name:'Buy Now'}).click();
+  await expect(page).toHaveURL('/login?next=%2Fproduct-design%3Fcategory%3D'+category);
+});
+test('search supports name, design ID, category, format, clearing and Escape',async({page})=>{
+  await page.goto('/');
+  const openSearch=page.getByRole('button',{name:'Open search'});
+  await openSearch.click();
+  const dialog=page.getByRole('dialog',{name:'Search Designs'});
+  await expect(dialog.getByRole('textbox')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(openSearch).toBeFocused();
+  const sample=page.locator('.card-image[href="/design/1706831"]');
+  for (const term of ['Heritage Floral Neckline','1706831','PATCH DESIGN','EMB']) {
+    await openSearch.click();
+    const input=dialog.getByRole('textbox');
+    await input.fill(term);
+    await input.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(sample).toBeVisible();
+  }
+  const search=page.getByRole('main').getByRole('search');
+  await search.getByRole('textbox').fill('no-matching-design-id');
+  await search.getByRole('textbox').press('Enter');
+  await expect(page.getByRole('heading',{name:'No designs found'})).toBeVisible();
+  await search.getByRole('button',{name:'Clear search'}).click();
+  await expect(page).toHaveURL('/designs');
+  await expect(sample).toBeVisible();
+});
+
+test('guest favourites sync across tabs and merge into a persistent signed-in session',async({page,context})=>{
+  test.skip(!process.env.TEST_MANAGED_SERVER,'Uses an isolated customer account.');
+  const second=await context.newPage();
+  try {
+    await second.goto('/favourites');
+    await expect(second.getByRole('heading',{name:'No Favourite Designs Yet'})).toBeVisible();
+    await page.goto('/design/1706831');
+    await page.getByRole('button',{name:'Add favourite'}).click();
+    await expect(second.locator('.card-image[href="/design/1706831"]')).toBeVisible();
+    await page.goto('/register?next=%2Ffavourites');
+    await page.getByLabel('Full name').fill('Session Check');
+    await page.getByLabel('Email',{exact:true}).fill('session-browser@example.test');
+    await page.getByLabel('Password',{exact:true}).fill('session-check-password');
+    await page.getByRole('button',{name:'Create account',exact:true}).click();
+    await expect(page.locator('.card-image[href="/design/1706831"]')).toBeVisible();
+    await page.reload();
+    await expect(page).toHaveURL('/');
+    await page.getByRole('button',{name:'Open menu'}).click();
+    const menu=page.getByRole('dialog',{name:'Account menu'});
+    await expect(menu.getByRole('heading',{name:'Session Check'})).toBeVisible();
+    await menu.getByRole('button',{name:'Logout',exact:true}).click();
+    await expect(menu).toBeHidden();
+    await page.goto('/favourites');
+    await expect(page.getByRole('heading',{name:'No Favourite Designs Yet'})).toBeVisible();
+    await page.goto('/login?next=%2Ffavourites');
+    await page.getByLabel('Email',{exact:true}).fill('session-browser@example.test');
+    await page.getByLabel('Password',{exact:true}).fill('session-check-password');
+    await page.getByRole('button',{name:'Sign in',exact:true}).click();
+    await expect(page.locator('.card-image[href="/design/1706831"]')).toBeVisible();
+  } finally { await second.close(); }
+});
+
+test.describe('checkout status screens',()=>{
+  test.use({serviceWorkers:'block'});
+  test('pending verification survives refresh and a dismissal shows cancellation',async({page})=>{
+    test.skip(!process.env.TEST_MANAGED_SERVER,'Uses isolated accounts and a mocked Razorpay checkout.');
+    const registration=await page.request.post('/api/auth/register',{data:{name:'Gateway UI',email:'gateway-ui@example.test',password:'gateway-test-password'}});
+    expect(registration.ok()).toBeTruthy();
+    const catalog=await (await page.request.get('/api/catalog')).json();
+    const reference='a'.repeat(32);
+    let paid=false;
+    await page.route('**/api/catalog',route=>route.fulfill({json:{...catalog,payment:'test'}}));
+    await page.route('**/api/payments',route=>route.fulfill({json:{id:reference,key:'rzp_test_fixture',order:'order_fixture',amount:22500}}));
+    await page.route('**/api/payments/'+reference+'/verify',route=>route.fulfill({status:202,json:{pending:true}}));
+    await page.route('**/api/payments/'+reference,route=>route.fulfill({json:{status:paid?'paid':'pending'}}));
+    await page.addInitScript(()=>{
+      window.Razorpay=class {
+        constructor(options){this.options=options;}
+        on(){}
+        open(){
+          if(sessionStorage.getItem('cancel-checkout')) this.options.modal.ondismiss();
+          else void this.options.handler({});
+        }
+      };
+    });
+    const buy=async()=>{
+      await page.goto('/design/1706831');
+      await page.getByRole('button',{name:/Buy Design/}).click();
+      await page.getByRole('button',{name:'Test UPI or card payment'}).click();
+    };
+    await buy();
+    await expect(page).toHaveURL('/payment/pending?ref='+reference);
+    await page.reload();
+    await expect(page.getByRole('heading',{name:'Payment pending'})).toBeVisible();
+    paid=true;
+    await expect(page.getByRole('heading',{name:'Payment successful'})).toBeVisible({timeout:9000});
+    await page.evaluate(()=>sessionStorage.setItem('cancel-checkout','true'));
+    await buy();
+    await expect(page.getByRole('heading',{name:'Payment cancelled'})).toBeVisible();
+  });
+});
+
+test('Favourite Designs keeps saved products after refresh and removes them with the heart',async({page})=>{
+  await page.setViewportSize({width:320,height:740});
+  await page.goto('/downloads');
+  await expect(page).toHaveURL('/favourites');
+  await expect(page.getByText('Your saved embroidery designs, all in one place.')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'No Favourite Designs Yet'})).toBeVisible();
+  await expect(page.locator('.empty-icon .lucide-heart')).toBeVisible();
+  await page.getByRole('link',{name:'Explore Designs'}).click();
+  await expect(page).toHaveURL('/product-design');
+  await page.locator('.card-image[href="/design/1706831"]').click();
+  await page.getByRole('button',{name:'Add favourite'}).click();
+  await expect(page.getByRole('button',{name:'Remove favourite'})).toBeVisible();
+  await page.goBack();
+  const mobileFavourites=page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('link',{name:'Favourite Designs'});
+  await mobileFavourites.click();
+  await expect(mobileFavourites).toHaveAttribute('aria-current','page');
+  const savedDesign=page.locator('.card-image[href="/design/1706831"]');
+  await expect(savedDesign).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL('/');
+  await page.setViewportSize({width:1280,height:820});
+  const desktopFavourites=page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Favourite Designs'});
+  await desktopFavourites.click();
+  await expect(desktopFavourites).toHaveAttribute('aria-current','page');
+  await expect(savedDesign).toBeVisible();
+  await page.getByRole('button',{name:/Remove .+ from favourites/}).click();
+  await expect(page.getByRole('heading',{name:'No Favourite Designs Yet'})).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL('/');
+  await desktopFavourites.click();
+  await expect(page.getByRole('heading',{name:'No Favourite Designs Yet'})).toBeVisible();
+});
+test('the logo precedes the hamburger and the existing sidebar slides open',async({page})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  for (const width of [300,320,1440]) {
+    await page.setViewportSize({width,height:820});
+    await page.goto('/design/1706831');
+    const header=page.getByRole('banner');
+    const menu=header.getByRole('button',{name:'Open menu'});
+    const left=await header.locator('.topbar-left').boundingBox();
+    const logo=await header.locator('.topbar-logo').boundingBox();
+    const icon=await menu.locator('svg').boundingBox();
+    expect(logo.x).toBe(left.x);
+    expect(icon.x+icon.width).toBe(left.x+left.width);
+    expect(icon.width).toBe(24);
+    expect(icon.height).toBe(24);
+    expect(icon.x-logo.x-logo.width).toBeCloseTo(16,0);
+    expect(icon.y+icon.height/2).toBeCloseTo(logo.y+logo.height/2,0);
+    const actions=await header.locator('.topbar-actions').boundingBox();
+    expect(icon.x+icon.width).toBeLessThanOrEqual(actions.x);
+    expect(actions.x+actions.width).toBeLessThanOrEqual(width);
+    const drawer=page.locator('#account-menu');
+    await drawer.evaluate(element=>{
+      element.addEventListener('animationstart',()=>{
+        element.dataset.entryX=String(element.getBoundingClientRect().x);
+      },{once:true});
+    });
+    await menu.click();
+    await expect(page.getByRole('dialog',{name:'Account menu'})).toBeVisible();
+    await expect.poll(async()=>Number(await drawer.getAttribute('data-entry-x'))).toBeLessThan(0);
+    await expect.poll(async()=>(await drawer.boundingBox()).x).toBe(0);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(menu).toBeFocused();
+  }
+});
+test('My Balance shows real wallet activity, filters it, and keeps the sidebar in sync',async({page,browser})=>{
+  test.skip(!process.env.TEST_MANAGED_SERVER,'Uses the isolated wallet and administrator.');
+  await page.setViewportSize({width:320,height:800});
+  await page.goto('/');
+  const paymentCard=page.getByRole('link',{name:/Payment Options/});
+  await expect(paymentCard).toHaveCSS('cursor','pointer');
+  await paymentCard.locator('svg').click();
+  await expect(page).toHaveURL('/wallet');
+  await expect(page.getByRole('dialog',{name:'Account menu'})).toBeHidden();
+  await expect(page.getByRole('link',{name:'Sign in',exact:true})).toHaveAttribute('href','/login?next=%2Fwallet');
+  const created=await page.request.post('/api/auth/register',{data:{name:'Wallet Customer',email:'wallet-browser@example.com',password:'wallet-test-password'}});
+  expect(created.ok()).toBeTruthy();
+  const {id}=await created.json();
+  await page.setViewportSize({width:1280,height:900});
+  await page.goto('/');
+  await paymentCard.getByText('Pay online or use your design credits.').click();
+  await expect(page).toHaveURL('/wallet');
+  await expect(page.getByRole('dialog',{name:'Account menu'})).toBeHidden();
+  const balance=page.getByRole('region',{name:'Wallet balance'});
+  await expect(balance).toContainText('₹0.00');
+  await expect(balance).toContainText('Wallet Customer');
+  await expect(balance).toContainText(id);
+  await expect(page.getByRole('heading',{name:'No Transactions Yet'})).toBeVisible();
+  await expect(balance.getByRole('link',{name:'Add Balance'})).toHaveAttribute('href','/packages');
+  const admin=await browser.newContext({baseURL:new URL(page.url()).origin});
+  try {
+    expect((await admin.request.post('/api/auth/login',{data:{email:'browser-admin@mahalaxmi.test',password:'browser-admin-test-password'}})).ok()).toBeTruthy();
+    expect((await admin.request.patch('/api/admin/users/'+id,{data:{adjustment:500,description:'Wallet balance added'}})).ok()).toBeTruthy();
+    await page.goto('/design/1706831');
+    await page.getByRole('button',{name:/Buy Design/}).click();
+    await page.getByRole('button',{name:'Pay with wallet'}).click();
+    await expect(page.getByRole('heading',{name:'Payment successful'})).toBeVisible();
+    expect((await admin.request.patch('/api/admin/users/'+id,{data:{adjustment:25,description:'Refund for design'}})).ok()).toBeTruthy();
+    await page.goto('/wallet');
+    await expect(balance).toContainText('₹300.00');
+    const table=page.getByRole('table',{name:'Wallet transactions'});
+    await expect(table.getByRole('row')).toHaveCount(4);
+    await expect(table.getByText('Heritage Floral Neckline')).toBeVisible();
+    await expect(table.getByText('−₹225.00')).toBeVisible();
+    await expect(table.getByText('+₹25.00')).toBeVisible();
+    await page.getByLabel('Transaction type').selectOption('refund');
+    await expect(table.getByRole('row')).toHaveCount(2);
+    await page.getByLabel('Search by Transaction ID').fill('no-such-transaction');
+    await expect(page.getByRole('heading',{name:'No Matching Transactions'})).toBeVisible();
+    await page.getByRole('button',{name:'Clear filters'}).click();
+    await page.getByLabel('From',{exact:true}).fill('2000-01-01');
+    await page.getByLabel('To',{exact:true}).fill('2000-12-31');
+    await expect(page.getByRole('heading',{name:'No Matching Transactions'})).toBeVisible();
+    await page.getByRole('button',{name:'Clear filters'}).click();
+    await page.setViewportSize({width:320,height:800});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.setViewportSize({width:1280,height:900});
+    await expect(table.getByRole('columnheader',{name:'Remaining balance'})).toBeVisible();
+    await page.reload();
+    await page.getByRole('button',{name:'Open menu'}).click();
+    const menu=page.getByRole('dialog',{name:'Account menu'});
+    await expect(menu.getByRole('link',{name:/Wallet balance/})).toContainText('₹300.00');
+    await menu.getByRole('link',{name:'My Balance',exact:true}).click();
+    await expect(table.getByText('Heritage Floral Neckline')).toBeVisible();
+  } finally {
+    await admin.close();
+  }
+});
+test('cart quantities and rupee totals update when products are removed',async({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  await page.goto('/product-design');
+  for (const id of ['1706831','1310789']) {
+    const card=page.locator('.design-card').filter({has:page.locator('.card-image[href="/design/'+id+'"]')});
+    await card.getByRole('button',{name:'Add to Cart'}).click();
+    await expect(card.getByRole('link',{name:'View Cart'})).toBeVisible();
+  }
+  await page.getByRole('link',{name:'Shopping cart, 2 items'}).click();
+  const bill=page.locator('.billing-total');
+  await expect(bill).toContainText('₹475.00');
+  await page.getByRole('button',{name:'Remove Heritage Floral Neckline'}).click();
+  await expect(page.getByRole('link',{name:'Shopping cart, 1 item'})).toBeVisible();
+  await expect(bill).toContainText('₹250.00');
+  await page.reload();
+  await page.getByRole('link',{name:'Shopping cart, 1 item'}).click();
+  await expect(bill).toContainText('₹250.00');
+  await page.getByRole('button',{name:'Remove Gulab Vine'}).click();
+  await expect(page.getByRole('link',{name:'Shopping cart, 0 items'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Your cart is empty'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Checkout'})).toBeDisabled();
+});
+test('My Orders prompts guests to sign in',async({page})=>{
+  await page.setViewportSize({width:320,height:740});
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open menu'}).click();
+  const orders=page.getByRole('dialog',{name:'Account menu'}).getByRole('link',{name:'My Orders'});
+  await expect(orders.locator('.lucide-shopping-bag')).toBeVisible();
+  await orders.click();
+  await expect(page.getByRole('heading',{name:'My Orders'})).toBeVisible();
+  await expect(page.getByText('View and manage your purchased designs.')).toBeVisible();
+  await expect(page.getByRole('heading',{name:'No Orders Yet'})).toBeVisible();
+  await expect(page.getByText('Your purchased designs will appear here.')).toBeVisible();
+  await expect(page.locator('.empty-icon .lucide-shopping-bag')).toBeVisible();
+  await page.getByRole('link',{name:'Sign In',exact:true}).click();
+  await expect(page).toHaveURL('/login?next=%2Forders');
+});
+test('header actions open search, cart, and notifications on mobile',async({page})=>{
+  await page.setViewportSize({width:320,height:740});
+  await page.goto('/');
+  const header=page.getByRole('banner');
+  const search=header.getByRole('button',{name:'Open search'});
+  const cart=header.getByRole('link',{name:/^Shopping cart/});
+  const notifications=header.getByRole('link',{name:/^Notifications/});
+  await expect(cart.locator('.count')).toHaveCount(0);
+  await search.click();
+  const panel=page.getByRole('dialog',{name:'Search Designs'});
+  const input=panel.getByRole('textbox',{name:'Search designs'});
+  await expect(input).toBeFocused();
+  await input.fill('1706831 EMB');
+  await input.press('Enter');
+  await expect(panel).toBeHidden();
+  await page.locator('.card-image').click();
+  await page.getByRole('button',{name:'Add to cart'}).click();
+  await expect(cart.locator('.count')).toHaveText('1');
+  await cart.click();
+  await expect(page).toHaveURL('/cart');
+  await expect(notifications.locator('.count')).toBeVisible();
+  await notifications.click();
+  await expect(page.getByRole('heading',{name:'Notifications'})).toBeVisible();
+  await page.getByRole('button',{name:'Mark all read'}).click();
+  await expect(notifications.locator('.count')).toHaveCount(0);
+  await header.getByRole('button',{name:'Open menu'}).click();
+  await page.getByRole('link',{name:'Sign in / Register'}).click();
+  await expect(page.getByRole('link',{name:'Create account'})).toBeVisible();
+});
+test('refresh returns to the homepage while direct links still open',async({page})=>{
+  await page.goto('/contact?source=help#help-contact-title');
+  await expect(page.getByRole('heading',{name:'Help / Contact',exact:true})).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
+  await page.locator('footer').getByRole('link',{name:'Help & Contact',exact:true}).click();
+  await expect(page).toHaveURL('/contact');
+  await expect(page.getByRole('heading',{name:'Help / Contact',exact:true})).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
+  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(0);
+  await page.reload();
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+});
+test('contact form submits a message to the admin dashboard',async({page})=>{
+  test.skip(!process.env.TEST_MANAGED_SERVER,'Uses the isolated browser test database and administrator.');
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/contact');
+  await expect(page.getByRole('heading',{level:2})).toHaveText(['How to use','Contact information']);
+  await expect(page.getByRole('region',{name:'How to use'}).getByRole('paragraph')).toHaveCount(3);
+  expect((await page.request.get('/api/admin/contact-messages')).status()).toBe(401);
+  const form=page.getByRole('form',{name:'Contact support'});
+  const name=form.getByRole('textbox',{name:'Name',exact:true});
+  const email=form.getByRole('textbox',{name:'Email',exact:true});
+  await expect(page.locator('html')).toHaveCSS('background-color','rgb(243, 251, 230)');
+  await expect(name).toHaveCSS('background-color','rgb(199, 233, 165)');
+  await expect(form.getByRole('button',{name:'Submit'})).toHaveCSS('background-color','rgb(27, 59, 26)');
+  expect((await email.boundingBox()).y).toBeGreaterThan((await name.boundingBox()).y);
+  await page.setViewportSize({width:1000,height:800});
+  expect((await email.boundingBox()).y).toEqual((await name.boundingBox()).y);
+  await name.fill('Support Test');
+  await email.fill('support-test@example.com');
+  await form.getByRole('textbox',{name:'Phone (optional)'}).fill('+91 98765 43210');
+  const comment='Can you help with this design?';
+  await form.getByRole('textbox',{name:'Comment'}).fill(comment);
+  await form.getByRole('button',{name:'Submit'}).click();
+  await expect(form.getByRole('status')).toHaveText('Your message was sent.');
+  await expect(name).toHaveValue('');
+  await page.goto('/login?next=%2Fadmin');
+  await page.getByLabel('Email',{exact:true}).fill('browser-admin@mahalaxmi.test');
+  await page.getByLabel('Password',{exact:true}).fill('browser-admin-test-password');
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.getByRole('button',{name:'Contact messages'}).click();
+  await expect(page.getByText(comment,{exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'support-test@example.com'})).toBeVisible();
+});
+test('forgot password is reachable from sign in',async({page})=>{
+  const token='a'.repeat(64);
+  await page.route('**/api/auth/forgot-password',async route=>{
+    expect(route.request().postDataJSON()).toEqual({email:'customer@example.com'});
+    await route.fulfill({status:204});
+  });
+  await page.route('**/api/auth/reset-password',async route=>{
+    expect(route.request().postDataJSON()).toEqual({token,password:'replacement-password'});
+    await route.fulfill({status:204});
+  });
+  await page.goto('/login?next=%2Fdownloads');
+  await page.getByRole('link',{name:'Forgot password?'}).click();
+  await expect(page.getByRole('link',{name:'Back to sign in'})).toHaveAttribute('href','/login?next=%2Fdownloads');
+  await page.getByLabel('Email',{exact:true}).fill('customer@example.com');
+  await page.getByRole('button',{name:'Send reset link'}).click();
+  await expect(page.getByText('If an account exists for that email',{exact:false})).toBeVisible();
+  await page.goto('/reset-password#token='+token);
+  await page.reload();
+  await expect(page).toHaveURL('/reset-password#token='+token);
+  await page.getByLabel('New password',{exact:true}).fill('replacement-password');
+  await page.getByLabel('Confirm new password').fill('different-password');
+  await page.getByRole('button',{name:'Update password'}).click();
+  await expect(page.getByRole('alert')).toHaveText('The passwords must match.');
+  await page.getByLabel('Confirm new password').fill('replacement-password');
+  await page.getByRole('button',{name:'Update password'}).click();
+  await expect(page.getByText('Your password was updated.',{exact:false})).toBeVisible();
+  await page.getByRole('link',{name:'Back to sign in'}).click();
+  await expect(page.getByRole('heading',{name:'Welcome back'})).toBeVisible();
+});
 for (const [width,height,columns] of viewports) {
   const name=String(width);
   test(name+' renders the storefront and all supporting pages',async({page})=>{
@@ -13,15 +497,43 @@ for (const [width,height,columns] of viewports) {
     await page.setViewportSize({width,height});
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
+    page.on('console',entry=>{if(entry.type()==='error') errors.push(entry.text());});
+    page.on('response',response=>{
+      if(response.request().resourceType()==='image'&&response.status()>=400) errors.push('Image failed: '+response.url());
+    });
     await page.goto('/');
     await expect(page).toHaveTitle('M Tanish');
+    await expect(page.locator('main').getByRole('search')).toHaveCount(0);
+    await expect(page.getByText('Design no., category, format',{exact:true})).toHaveCount(0);
+    await expect(page.locator('.editorial-home > :first-child')).toHaveClass(/editorial-hero/);
+    const categories=page.locator('.category-feature');
+    await expect(categories.getByRole('heading',{name:'Shop By Categories'})).toBeVisible();
+    await expect(categories.getByText('View All Categories',{exact:true})).toHaveCount(0);
+    await expect(categories.locator('.mosaic-tile')).toHaveCount(5);
+    await expect(categories.locator('.mosaic-tile').first()).toHaveAttribute('href','/categories/category-1');
+    await expect(page.getByRole('heading',{name:'Best Offers'})).toHaveCount(0);
+    await expect(page.locator('.category-feature + #designs').getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
+    await expect(page.locator('main').getByText('View All Designs',{exact:true})).toHaveCount(0);
     const headerLogo=page.locator('.topbar-brand img');
     await expect(headerLogo).toHaveAttribute('alt','M Tanish');
     await expect(headerLogo).toHaveJSProperty('naturalWidth',2172);
     await expect(page.locator('.topbar-brand')).toHaveText('');
     await expect(page.locator('img[src="/media/m-tanish-logo-transparent.png"]')).toHaveCount(1);
     expect(Math.round((await page.locator('.topbar-logo').boundingBox()).width)).toBe(width<1024?112:150);
-    await expect(page.getByRole('heading',{name:'Top Selling Designs'})).toBeVisible();
+    const header=page.getByRole('banner');
+    await expect(header.locator('a[href="/login"], a[href="/register"]')).toHaveCount(0);
+    const actions=header.locator('.topbar-actions');
+    const icons=actions.locator('svg');
+    await expect(actions.locator('button, a').nth(0)).toHaveAccessibleName('Open search');
+    await expect(actions.locator('button, a').nth(1)).toHaveAccessibleName(/^Shopping cart/);
+    await expect(actions.locator('button, a').nth(2)).toHaveAccessibleName(/^Notifications/);
+    const iconBounds=await icons.evaluateAll(elements=>elements.map(icon=>icon.getBoundingClientRect().toJSON()));
+    expect(iconBounds).toHaveLength(3);
+    expect(iconBounds.map(icon=>[icon.width,icon.height])).toEqual([[24,24],[24,24],[24,24]]);
+    expect(iconBounds.map(icon=>icon.y)).toEqual([iconBounds[0].y,iconBounds[0].y,iconBounds[0].y]);
+    expect(iconBounds[1].left-iconBounds[0].right).toBeCloseTo(20,0);
+    expect(iconBounds[2].left-iconBounds[1].right).toBeCloseTo(20,0);
+    await expect(page.getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
     await expect(page.locator('.design-card')).toHaveCount(8);
     const grid=await page.locator('.editorial-products').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
     expect(grid).toBe(columns);
@@ -33,15 +545,16 @@ for (const [width,height,columns] of viewports) {
     if (width<1024) {
       const nav=page.getByRole('navigation',{name:'Mobile navigation'});
       await expect(page.locator('.home-reviews')).toBeHidden();
-      await expect(page.locator('.editorial-footer')).toBeHidden();
+      await expect(page.locator('.editorial-footer')).toBeVisible();
       await expect(page.getByRole('button',{name:'Quick actions'})).toBeVisible();
       await expect(nav).toBeVisible();
       const original=await nav.boundingBox();
       const iconPositions=()=>nav.locator('a svg').evaluateAll(icons=>icons.map(icon=>icon.getBoundingClientRect().x));
       const positions=await iconPositions();
-      await expect(nav.locator('a')).toHaveCount(4);
+      await expect(nav.locator('a')).toHaveCount(mainLinks.length);
+      expect(await nav.getByRole('link').evaluateAll(links=>links.map(link=>link.getAttribute('aria-label')))).toEqual(mainLinks);
       await expect(nav).toHaveText('');
-      for (const label of ['Categories','Download','Home','Bulk Design']) {
+      for (const label of ['Product Design','Favourite Designs','Home']) {
         const link=nav.getByRole('link',{name:label,exact:true});
         await link.click();
         await expect(link).toHaveAttribute('aria-current','page');
@@ -58,14 +571,18 @@ for (const [width,height,columns] of viewports) {
       await expect(page.locator('.home-reviews')).toBeVisible();
       await expect(page.locator('.editorial-footer')).toBeVisible();
       await expect(page.locator('.footer-about .brand')).toHaveText('M Tanish');
-      await expect(page.getByRole('navigation',{name:'Main navigation'})).toBeVisible();
-      const logo=await page.locator('.topbar-brand').boundingBox();
-      expect(logo.x+logo.width/2).toBeCloseTo(width/2,0);
+      const nav=page.getByRole('navigation',{name:'Main navigation'});
+      await expect(nav.getByRole('link')).toHaveText(mainLinks);
+      const left=await header.locator('.topbar-left').boundingBox();
+      const menu=await nav.boundingBox();
+      expect(left.x+left.width).toBeLessThanOrEqual(menu.x);
+      expect(menu.x+menu.width/2).toBeCloseTo(width/2,0);
+      expect(menu.x+menu.width).toBeLessThanOrEqual((await actions.boundingBox()).x);
     }
     await page.getByRole('button',{name:'Open menu'}).click();
     await expect(page.getByRole('dialog',{name:'Account menu'})).toBeVisible();
     await expect(page.locator('.drawer-profile .brand')).toHaveText('M Tanish');
-    await expect(page.locator('.drawer-scroll').getByRole('link')).toHaveText(['Home','My Balance','Favourites','Buy Packages','My Order With Telegram','Help/Contact','Delete Account']);
+    await expect(page.locator('.drawer-scroll').getByRole('link')).toHaveText(['Home','My Balance','My Orders','Help/Contact','Delete Account']);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog',{name:'Account menu'})).toBeHidden();
     for (const path of [...pages,'/designs','/not-found']) {
@@ -80,8 +597,10 @@ test('demo buyer can search, sign up, purchase and download',async({page})=>{
   test.setTimeout(90000);
   await page.setViewportSize({width:390,height:844});
   await page.goto('/');
-  await page.getByRole('textbox',{name:'Search designs'}).fill('1706831 EMB');
-  await page.getByRole('textbox',{name:'Search designs'}).press('Enter');
+  await page.getByRole('button',{name:'Open search'}).click();
+  const search=page.getByRole('dialog',{name:'Search Designs'}).getByRole('textbox',{name:'Search designs'});
+  await search.fill('1706831 EMB');
+  await search.press('Enter');
   await expect(page.locator('.design-card')).toHaveCount(1);
   await page.locator('.card-image').click();
   await page.getByRole('button',{name:'Zoom product image'}).click();
@@ -89,7 +608,7 @@ test('demo buyer can search, sign up, purchase and download',async({page})=>{
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByRole('button',{name:'Add favourite'}).click();
   await page.getByRole('button',{name:'Add to cart'}).click();
-  await page.getByRole('link',{name:'Shopping bag, 1 items'}).click();
+  await page.getByRole('link',{name:'Shopping cart, 1 item'}).click();
   await expect(page.getByText('₹225.00')).toBeVisible();
   await page.getByRole('button',{name:'Checkout'}).click();
   await page.getByRole('link',{name:'Create account'}).click();
@@ -99,16 +618,37 @@ test('demo buyer can search, sign up, purchase and download',async({page})=>{
   await page.getByRole('button',{name:'Create account'}).click();
   await page.getByRole('button',{name:'Simulate failed payment'}).click();
   await expect(page.getByRole('heading',{name:'Payment unsuccessful'})).toBeVisible();
-  await page.getByRole('link',{name:'Return to cart'}).click();
+  await page.getByRole('link',{name:'Check my orders'}).click();
+  await expect(page.getByRole('heading',{name:'No Orders Yet'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Explore Designs',exact:true})).toHaveAttribute('href','/product-design');
+  await page.getByRole('link',{name:'Shopping cart, 1 item'}).click();
   await page.getByRole('button',{name:'Checkout'}).click();
   await page.getByRole('button',{name:'Simulate successful payment'}).click();
   await expect(page.getByRole('heading',{name:'Payment successful'})).toBeVisible();
   await page.getByRole('link',{name:'View Downloads'}).click();
+  await expect(page).toHaveURL('/orders');
+  await expect(page.getByRole('heading',{name:'My Orders'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Heritage Floral Neckline'})).toBeVisible();
   await expect(page.getByText('Demo payment verified')).toBeVisible();
+  await expect(page.locator('.purchase-card time')).toHaveAttribute('datetime',/^\d{4}-\d{2}-\d{2}T/);
+  await expect(page.locator('.purchase-card')).toContainText('₹225.00');
+  await page.getByRole('button',{name:'View Details'}).click();
+  const orderDetails=page.getByRole('dialog',{name:'Heritage Floral Neckline'});
+  await expect(orderDetails.getByText('1706831',{exact:true})).toBeVisible();
+  await expect(orderDetails.getByText('Order ID',{exact:true})).toBeVisible();
+  await expect(orderDetails.getByText('EMB',{exact:true})).toBeVisible();
+  await orderDetails.getByRole('button',{name:'Close',exact:true}).click();
+  const downloadDesign=page.getByRole('link',{name:'Download Design',exact:true});
   const downloaded=page.waitForEvent('download');
-  await page.locator('main').getByRole('link',{name:'Download',exact:true}).click();
+  await downloadDesign.click();
   expect((await downloaded).suggestedFilename()).toBe('M Tanish-1706831-demo.zip');
-  await expect(page.getByRole('link',{name:'Download Again'})).toBeVisible();
+  await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('link',{name:'Favourite Designs'}).click();
+  await expect(page.locator('.card-image[href="/design/1706831"]')).toBeVisible();
+  await page.getByRole('button',{name:'Open menu'}).click();
+  await page.getByRole('dialog',{name:'Account menu'}).getByRole('link',{name:'My Orders'}).click();
+  const downloadedAgain=page.waitForEvent('download');
+  await downloadDesign.click();
+  expect((await downloadedAgain).suggestedFilename()).toBe('M Tanish-1706831-demo.zip');
   await page.goto('/packages');
   await page.getByRole('button',{name:'Buy Now'}).first().click();
   await page.getByRole('button',{name:'Simulate successful payment'}).click();
@@ -118,7 +658,15 @@ test('demo buyer can search, sign up, purchase and download',async({page})=>{
   await page.getByRole('button',{name:/Buy Design/}).click();
   await page.getByRole('button',{name:'Redeem 1 design credit'}).click();
   await expect(page.getByRole('heading',{name:'Payment successful'})).toBeVisible();
-  await page.getByRole('link',{name:'View Packages'}).click();
+  await page.getByRole('link',{name:'View Downloads'}).click();
+  const purchasedDesigns=page.locator('.purchase-card h2');
+  await expect(purchasedDesigns).toHaveText(['Gulab Vine','Heritage Floral Neckline']);
+  await page.reload();
+  await expect(page).toHaveURL('/');
+  await page.getByRole('button',{name:'Open menu'}).click();
+  await page.getByRole('dialog',{name:'Account menu'}).getByRole('link',{name:'My Orders'}).click();
+  await expect(purchasedDesigns).toHaveText(['Gulab Vine','Heritage Floral Neckline']);
+  await page.goto('/packages');
   await expect(page.getByText('9 credits remaining')).toBeVisible();
   await page.goto('/profile');
   await page.getByRole('textbox',{name:'Name',exact:true}).fill('Updated Browser Tester');
@@ -129,7 +677,7 @@ test('demo buyer can search, sign up, purchase and download',async({page})=>{
   await expect(page.getByRole('button',{name:'Mark all read'})).toBeHidden();
   for (const [width,height] of viewports) {
     await page.setViewportSize({width,height});
-    for (const [path,title] of [['/profile','My Profile'],['/wallet','My Balance'],['/downloads','Downloads'],['/favourites','Favourite Designs'],['/packages','Buy Package'],['/delete-account','Delete Account']]) {
+    for (const [path,title] of [['/profile','My Profile'],['/wallet','My Balance'],['/orders','My Orders'],['/favourites','Favourite Designs'],['/packages','Buy Package'],['/delete-account','Delete Account']]) {
       await page.goto(path);
       await expect(page.getByRole('heading',{name:title,exact:true}).first()).toBeVisible();
       expect(await page.evaluate(()=>document.documentElement.scrollWidth),path+' at '+width).toBeLessThanOrEqual(width+1);
@@ -160,14 +708,34 @@ test('hero advances every three seconds and respects reduced motion',async({page
   await expect(indicator(2)).toHaveAttribute('aria-current','true');
 });
 
-test('homepage search, carousel, collection filters, QR, share and newsletter work',async({page,context,baseURL})=>{
+test('the mobile hero still swipes in both directions without arrow buttons',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/');
+  const hero=page.getByRole('region',{name:'Promotional banners'});
+  const indicator=index=>hero.getByRole('button',{name:'Show promotion '+index});
+  await expect(indicator(1)).toHaveAttribute('aria-current','true');
+  await expect(hero.locator('button:not(.carousel-dots button)')).toHaveCount(0);
+  const swipe=(from,to)=>hero.evaluate((element,{from,to})=>{
+    const touch=clientX=>new Touch({identifier:1,target:element,clientX,clientY:80});
+    element.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[touch(from)]}));
+    element.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[touch(to)]}));
+  },{from,to});
+  await swipe(260,90);
+  await expect(indicator(2)).toHaveAttribute('aria-current','true');
+  await swipe(90,260);
+  await expect(indicator(1)).toHaveAttribute('aria-current','true');
+});
+
+test('homepage search, carousel, favourites, QR, share and newsletter work',async({page,context,baseURL})=>{
   await page.setViewportSize({width:1440,height:1050});
   await context.grantPermissions(['clipboard-read','clipboard-write']);
   await page.addInitScript(()=>Object.defineProperty(navigator,'share',{value:undefined}));
   await page.goto('/');
   await expect(page.getByRole('heading',{name:'Discover Your Next Embroidery Design'})).toBeVisible();
   await expect.poll(()=>page.locator('.hero-model').evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
-  await page.getByRole('button',{name:'Next banner'}).click();
+  await expect(page.getByRole('region',{name:'Promotional banners'}).locator('button:not(.carousel-dots button)')).toHaveCount(0);
+  await page.getByRole('button',{name:'Show promotion 2'}).click();
   await expect(page.getByRole('link',{name:/more designs/i})).toHaveAttribute('href','/bulk');
   await page.getByRole('button',{name:'Open search'}).click();
   await page.getByRole('dialog').getByRole('textbox',{name:'Search designs'}).fill('1706831');
@@ -180,10 +748,8 @@ test('homepage search, carousel, collection filters, QR, share and newsletter wo
   await page.getByRole('button',{name:'Share design 1706831'}).click();
   await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe(baseURL+'/design/1706831');
   await page.getByRole('button',{name:'Favourite design 1706831'}).click();
-  await page.getByRole('button',{name:'Customer Favourites'}).click();
-  await expect(page.locator('.featured-card')).toHaveCount(1);
-  await page.getByRole('button',{name:'Latest Collections'}).click();
-  await expect(page.locator('.featured-card')).toHaveCount(6);
+  await expect(page.getByRole('button',{name:'Remove favourite for 1706831'})).toBeVisible();
+  await expect(page.locator('.featured-card')).toHaveCount(8);
   await page.getByRole('textbox',{name:'Newsletter email address'}).fill('newsletter-'+Date.now()+'@mahalaxmi.test');
   await page.getByRole('button',{name:'Subscribe'}).click();
   await expect(page.getByRole('status').filter({hasText:'You’re subscribed.'})).toBeVisible();

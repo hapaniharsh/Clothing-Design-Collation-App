@@ -15,7 +15,11 @@ Open http://localhost:5173. Home opens by default. Create an account with an ema
 
 To enable the admin dashboard, copy `.env.example` to `.env`, configure an `ADMIN_EMAIL` and an `ADMIN_PASSWORD` of at least 12 characters, and restart. Sign in with that account and visit `/admin`. The server creates the administrator on first startup with these settings. Set the company logo, support details and messaging links under **Company settings**.
 
-Use **Company settings** to populate the homepage footer’s address and social links. Newsletter signups are saved in SQLite and can be exported from the admin Overview. Customers can review eligible purchases from Downloads and optionally show a profile photo with their reviews.
+Use **Company settings** to update the storefront’s support details and social links. Newsletter signups are saved in SQLite and can be exported from the admin Overview. Customers can review eligible purchases from My Orders and optionally show a profile photo with their reviews.
+
+## Password reset email
+
+To enable password reset email, set `RESEND_API_KEY`, set `PASSWORD_RESET_FROM` to a sender on your verified Resend domain, and set `APP_ORIGIN` to the exact public origin, such as `https://your-marketplace.example`. Restart the server after changing these settings. Customers can request a link under **Forgot password?** on the sign-in page. Reset links expire after 30 minutes. [Resend email API](https://resend.com/docs/api-reference/emails/send-email)
 
 ## Production and Razorpay
 
@@ -25,6 +29,10 @@ npm start
 ```
 
 Serve the app over HTTPS with a persistent, backed-up `DATA_DIR`. Set `APP_ORIGIN` to the public origin and enable `COOKIE_SECURE`. Set `TRUST_PROXY` only to the number of trusted reverse proxies between the browser and the application. Keep the application and its data on the same persistent host. To install the app, use the browser’s install command on the production build over HTTPS or localhost.
+
+Deploy the production build and Node API together at the root of the same origin. The Express server serves direct page links, the API, authenticated downloads, and the Razorpay webhook. GitHub Pages can publish static assets, but this build requires a running Node server and a persistent disk. It also uses root-relative API, asset, and service worker paths. [GitHub Pages hosting documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
+
+This repository uses SQLite and server-managed sessions. A Supabase deployment would require a separate database and auth migration and verification of its access policies and redirect URLs. Keep external credentials in the server environment.
 
 Use a fresh production data directory so test accounts, orders, and wallet credits stay in the test environment. Upload real listings and original embroidery files through the admin dashboard. Seeded design listings are hidden when Razorpay is configured. Add your customer support details and review the store policy copy for your business before publishing.
 

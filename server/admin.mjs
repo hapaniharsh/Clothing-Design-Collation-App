@@ -1,13 +1,24 @@
 import multer from 'multer';
-import { unlinkSync } from 'node:fs';
+import { closeSync, openSync, readSync, unlinkSync } from 'node:fs';
 import { resolve, extname } from 'node:path';
 import * as seeds from './catalog.mjs';
 import { originals, images, all, one, run, tx, find, list, save } from './database.mjs';
 import { brandName, withBrandCopy, now, id, clean, fail, publicItem } from './marketplace.mjs';
+import { imageMediaType } from './image.mjs';
 
 const editable = new Set(Object.keys(seeds));
 const fileSuffixes = new Set(['.emb','.dst','.pes','.jef','.exp','.hus','.vp3','.xxx','.zip']);
-const imageSuffixes = new Set(['.jpg','.jpeg','.png','.webp','.avif']);
+const imageTypes={'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp','.avif':'image/avif'};
+const imageSuffixes = new Set(Object.keys(imageTypes));
+function checkImage(file) {
+  if (!file) return;
+  const descriptor=openSync(file.path,'r');
+  try {
+    const header=Buffer.alloc(64);
+    const bytes=readSync(descriptor,header,0,header.length,0);
+    if (imageMediaType(header.subarray(0,bytes))!==imageTypes[extname(file.filename)]) fail(400,'Upload a valid image that matches its file extension.');
+  } finally { closeSync(descriptor); }
+}
 const upload = multer({
   storage:multer.diskStorage({
     destination:(_req,file,done)=>done(null,file.fieldname==='original' ? originals : images),
@@ -73,6 +84,9 @@ function validated(section,input,files,old) {
 }
 export function registerAdmin(app,auth,admin) {
   app.use('/api/admin',auth,admin);
+  app.get('/api/admin/contact-messages',(_req,res) => {
+    res.json(all('SELECT id,name,email,phone,comment,created FROM contact_messages ORDER BY created DESC, rowid DESC'));
+  });
   app.get('/api/admin/newsletter.csv',(_req,res) => {
     const rows=all('SELECT email,created FROM newsletter_subscriptions ORDER BY created DESC');
     const cell=value=>'"'+(/^[=+@\-\t\r]/.test(value)?"'":'')+value.replaceAll('"','""')+'"';
@@ -99,6 +113,8 @@ export function registerAdmin(app,auth,admin) {
         let input;
         try { input=JSON.parse(req.body.data); } catch { fail(400,'Invalid catalog data.'); }
         if (!input || Array.isArray(input) || typeof input!=='object') fail(400,'Invalid catalog data.');
+        checkImage(files.image?.[0]);
+        checkImage(files.preview?.[0]);
         const old=find(req.params.section,clean(input.id,48));
         if (old?.hidden) fail(409,'This design number is reserved for a previously listed design.');
         if (old && input.editing!==true) fail(409,'This ID already exists.');
@@ -141,7 +157,7 @@ export function registerAdmin(app,auth,admin) {
         const description=clean(req.body.description);
         if (!amount || !description || account.wallet+amount<0) fail(400,'Enter a reason and a valid non-zero adjustment.');
         run('UPDATE users SET wallet=wallet+? WHERE id=?',amount,account.id);
-        run('INSERT INTO transactions VALUES (?,?,?,?,?,?)',id(),account.id,description,amount,'admin adjustment',now());
+      run('INSERT INTO transactions (id,user,description,amount,method,date) VALUES (?,?,?,?,?,?)',id(),account.id,description,amount,'admin adjustment',now());
       }
     });
     res.sendStatus(204);

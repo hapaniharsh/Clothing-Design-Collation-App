@@ -13,7 +13,7 @@ import './styles/editorial.css';
 function App() {
   const location=useLocation();
   const {shop,drawer,setDrawer,logout,checkout,setCheckout,toast}=useShopState();
-  const secondary=/^\/(admin|cart|login|register|payment)(\/|$)/.test(location.pathname)||isDetail(location.pathname);
+  const secondary=/^\/(admin|cart|login|register|forgot-password|reset-password|payment)(\/|$)/.test(location.pathname)||isDetail(location.pathname);
   return <ShopContext.Provider value={shop}>
     <Topbar/>
     <main className={'main-shell '+(location.pathname==='/cart'?'cart-shell':'')+(isDetail(location.pathname)?' detail-shell':'')+(location.pathname==='/'?' home-shell':'')}>
@@ -25,6 +25,12 @@ function App() {
     {checkout&&<Checkout target={checkout} close={()=>setCheckout(undefined)}/>}
     {toast&&<div className="toast" role="status">{toast}</div>}
   </ShopContext.Provider>;
+}
+
+const navigation=performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+if (navigation?.type==='reload') {
+  window.history.scrollRestoration='manual';
+  if(!/^\/(reset-password|payment\/pending)\/?$/i.test(window.location.pathname)) window.history.replaceState(window.history.state,'','/');
 }
 
 createRoot(document.getElementById('root')!).render(<BrowserRouter><App/></BrowserRouter>);

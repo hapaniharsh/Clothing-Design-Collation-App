@@ -1,4 +1,4 @@
-const CACHE = 'm-tanish-shell-v3';
+const CACHE = 'm-tanish-shell-v4';
 const OFFLINE = '/offline.html';
 const CORE = [OFFLINE,'/offline.css','/brand.svg','/icon-192.png','/icon-512.png'];
 
@@ -16,13 +16,20 @@ self.addEventListener('fetch', event => {
     event.respondWith(fetch(request).catch(() => caches.match(OFFLINE)));
     return;
   }
-  if (CORE.includes(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/media/')) {
+  const versioned = url.pathname.startsWith('/assets/');
+  if (versioned || CORE.includes(url.pathname) || url.pathname.startsWith('/media/')) {
     event.respondWith(caches.open(CACHE).then(async cache => {
-      const cached = await cache.match(request);
-      if (cached) return cached;
-      const response = await fetch(request);
-      if (response.ok) await cache.put(request,response.clone());
-      return response;
+      if (versioned) {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+      }
+      try {
+        const response = await fetch(request);
+        if (response.ok && response.status!==206) await cache.put(request,response.clone()).catch(()=>undefined);
+        return response;
+      } catch {
+        return await cache.match(request) || Response.error();
+      }
     }));
   }
 });

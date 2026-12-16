@@ -1,10 +1,11 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { CalendarDays, CircleCheck, CircleX, Download, ExternalLink, Gift, Layers3, Mail, Phone, Send, ShieldCheck, Trash2, Wallet } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { CalendarDays, CircleCheck, CircleX, Download, ExternalLink, Gift, Heart, Layers3, Mail, Phone, Send, ShieldCheck, ShoppingBag, Trash2 } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ActionLink, Brand, DesignGrid, Empty, IconButton, Modal, PageTitle } from '../components';
 import { useShop } from '../context';
+import { ApiError } from '../services/api';
 import { ReviewOrder } from './reviews';
-import { api, brandName, date, designUrl, downloadUrl, message, money } from '../model';
+import { api, brandName, date, designUrl, downloadUrl, message, money, type Order } from '../model';
 
 export function Cart() {
   const {catalog,cart,setList,pay,loading}=useShop();
@@ -20,19 +21,61 @@ export function Cart() {
   </div><aside className="panel billing"><h2>Order summary</h2><dl><div><dt>Item Total</dt><dd>{money(original,true)}</dd></div><div><dt>Discount</dt><dd>{original>total?'−':''}{money(original-total,true)}</dd></div><div className="billing-total"><dt>Total Amount</dt><dd>{money(total,true)}</dd></div></dl><button className="button primary" disabled={!products.length||!!unavailable.length} onClick={()=>pay({})}>Checkout <ShieldCheck size={19}/></button></aside></div></>;
 }
 
+const purchaseTime=new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
+const paymentLabels:Record<string,string>={
+  credits:'Credit redeemed',
+  'credits-demo':'Demo credit redeemed',
+  'credits-test':'Test credit redeemed',
+  demo:'Demo payment verified',
+  'razorpay-test':'Test payment verified',
+};
+function PurchaseFacts({order,details=false}:{order:Order;details?:boolean}) {
+  return <dl className="purchase-facts">
+    <div><dt>Design ID</dt><dd>{order.item}</dd></div>
+    <div><dt>Order ID</dt><dd>{order.id}</dd></div>
+    <div><dt>Purchased (IST)</dt><dd><time dateTime={order.created}>{purchaseTime.format(new Date(order.created))}</time></dd></div>
+    <div><dt>Purchase price</dt><dd>{money(order.amount,true)}</dd></div>
+    <div><dt>Payment status</dt><dd><span className="pill">{paymentLabels[order.source]??'Paid'}</span></dd></div>
+    {details&&<>
+      <div><dt>File format</dt><dd>{order.format}</dd></div>
+      <div><dt>Download status</dt><dd>{order.revoked?'Suspended':order.downloaded?'Previously downloaded':'Available'}</dd></div>
+    </>}
+  </dl>;
+}
+
 export function Orders() {
-  const {account,catalog,loading,refreshAfterDownload}=useShop();
+  const {account,catalog,loading,refresh,refreshAfterDownload,notify}=useShop();
+  const [selectedId,setSelectedId]=useState<string>();
   const [reviewItem,setReviewItem]=useState<string>();
-  return <><PageTitle title="Downloads" description="Find your purchased and redeemed embroidery files."/>
-    {loading ? <div className="loading" role="status">Loading your orders?</div> : !account?.orders.length ? <Empty title="No orders found" action={account ? <ActionLink to="/">Explore designs</ActionLink> : <ActionLink to="/login?next=%2Fdownloads">Sign in</ActionLink>}/> : <div className="rows orders">
-      {account.orders.map(order=>{
-        const design=[...catalog.products,...catalog.bulk].find(item=>item.id===order.item);
-        return <article className="panel row order-row" key={order.id}><img className="row-image" src={order.image} alt={order.title}/><div className="row-body">
-          {design?<Link className="row-title" to={designUrl(design)}>{order.title}</Link>:<strong>{order.title}</strong>}<p>Design #{order.item} · {order.format} · {date(order.created)}</p><p className="order-id">Order {order.id}</p>
-          <span className="pill">{order.source==='credits-demo'?'Demo credit redeemed':order.source.startsWith('credits')?'Redeemed':order.source==='demo'?'Demo payment verified':order.source==='razorpay-test'?'Test payment verified':'Paid'}</span>
-        </div>{!order.revoked&&['wallet','razorpay','credits'].includes(order.source)&&<button className="button outline" type="button" onClick={()=>setReviewItem(order.item)}>Write Review</button>}{order.revoked?<ActionLink className="button outline" to="/contact">Contact support</ActionLink>:<a className="button outline" href={downloadUrl(order.item)} onClick={refreshAfterDownload}><Download size={19}/> {order.downloaded?'Download Again':'Download'}</a>}</article>;
-      })}
-    </div>}
+  const accountId=account?.user.id;
+  const selected=account?.orders.find(order=>order.id===selectedId);
+  const designs=[...catalog.products,...catalog.bulk];
+  useEffect(()=>{
+    if(accountId) void refresh().catch(error=>notify(message(error)));
+  },[accountId,refresh,notify]);
+
+  return <><PageTitle title="My Orders" description="View and manage your purchased designs."/>
+    {loading ? <div className="loading" role="status">Loading your orders…</div>
+      : !account?.orders.length ? <Empty title="No Orders Yet" description="Your purchased designs will appear here." icon={<ShoppingBag size={31} strokeWidth={1.55}/>}
+        action={account ? <ActionLink to="/product-design">Explore Designs</ActionLink> : <ActionLink to="/login?next=%2Forders">Sign In</ActionLink>}/>
+      : <div className="rows">
+        {account.orders.map(order=>{
+          const design=designs.find(item=>item.id===order.item);
+          return <article className="panel purchase-card" key={order.id}>
+            <div className="purchase-product"><img className="row-image" src={order.image} alt="" loading="lazy"/>
+              <h2>{design ? <Link to={designUrl(design)}>{order.title}</Link> : order.title}</h2>
+            </div>
+            <PurchaseFacts order={order}/>
+            <div className="purchase-actions">
+              <button className="button outline" type="button" aria-haspopup="dialog" onClick={()=>setSelectedId(order.id)}>View Details</button>
+              {order.revoked ? <ActionLink className="button outline" to="/contact">Contact support</ActionLink>
+                : <a className="button primary" href={downloadUrl(order.item)} onClick={refreshAfterDownload}><Download size={18} aria-hidden="true"/> Download Design</a>}
+              {!order.revoked&&['wallet','razorpay','credits'].includes(order.source)&&<button className="text-link" type="button" onClick={()=>setReviewItem(order.item)}>Write Review</button>}
+            </div>
+          </article>;
+        })}
+      </div>}
+    {selected&&<Modal title={selected.title} close={()=>setSelectedId(undefined)}><PurchaseFacts order={selected} details/></Modal>}
     {reviewItem&&<ReviewOrder item={reviewItem} close={()=>setReviewItem(undefined)}/>}
   </>;
 }
@@ -59,9 +102,13 @@ export function Notifications() {
   </div><time dateTime={notice.date}>{date(notice.date)}</time></article>)}</div>{!sorted.length&&<Empty title="No notifications"/>}</>;
 }
 export function Favourites() {
-  const {catalog,favourites}=useShop();
+  const {catalog,favourites,setList,loading}=useShop();
   const designs=[...catalog.products,...catalog.bulk].filter(item=>favourites.includes(item.id));
-  return <><PageTitle title="Favourite Designs" description="Keep your favourite designs in one place."/>{designs.length?<DesignGrid designs={designs}/>:<Empty title="No favourite designs yet" action={<ActionLink to="/">Explore designs</ActionLink>}/>}</>;
+  return <><PageTitle title="Favourite Designs" description="Your saved embroidery designs, all in one place."/>
+    {designs.length ? <DesignGrid designs={designs} onRemoveFavourite={id=>void setList('favourites',id,false)}/>
+      : loading ? <div className="loading" role="status">Loading your favourite designs…</div>
+      : <Empty title="No Favourite Designs Yet" icon={<Heart size={31} strokeWidth={1.55}/>} action={<ActionLink to="/product-design">Explore Designs</ActionLink>}/>}
+  </>;
 }
 export function AccountGate({children,next}: {children:ReactNode;next:string}) {
   const {account,loading}=useShop();
@@ -76,7 +123,7 @@ export function AuthPage({register=false}:{register?:boolean}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const next=params.get('next')||'/';
-  const redirect=/^\/(?![/\\])[^\\]*$/.test(next) ? next : '/';
+  const redirect=/^\/(?![/\\])[^\\\x00-\x20\x7f]*$/.test(next) ? next : '/';
   const submit=async(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault(); setBusy(true); setError('');
     try {
@@ -90,8 +137,59 @@ export function AuthPage({register=false}:{register?:boolean}) {
       {register&&<><label>Full name<input name="name" maxLength={80} required autoComplete="name"/></label><label>Mobile number <span className="subtle">(optional)</span><input name="phone" type="tel" maxLength={25} autoComplete="tel"/></label></>}
       <label>Email<input name="email" type="email" required autoComplete="email"/></label>
       <label>Password<input name="password" type="password" minLength={register?10:1} maxLength={128} required autoComplete={register?'new-password':'current-password'}/></label>
+      {!register&&<Link className="auth-recovery-link" to={'/forgot-password?next='+encodeURIComponent(redirect)}>Forgot password?</Link>}
       {error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}>{busy?'Please wait…':register?'Create account':'Sign in'}</button>
     </form><p className="auth-switch">{register?'Already have an account?':'New to '+brandName+'?'} <Link to={(register?'/login':'/register')+'?next='+encodeURIComponent(redirect)}>{register?'Sign in':'Create account'}</Link></p>
+  </section>;
+}
+export function PasswordRecovery({reset=false}:{reset?:boolean}) {
+  const {hash}=useLocation();
+  const [params]=useSearchParams();
+  const {refresh}=useShop();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [complete,setComplete]=useState(false);
+  const token=new URLSearchParams(hash.slice(1)).get('token') ?? '';
+  const missingLink=reset && !/^[a-f0-9]{64}$/.test(token);
+  const next=params.get('next');
+  const login=next ? '/login?next='+encodeURIComponent(next) : '/login';
+
+  const submit=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();
+    const data=new FormData(event.currentTarget);
+    setError('');
+    if(reset && data.get('password')!==data.get('confirmPassword')) {
+      setError('The passwords must match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      if(reset) {
+        await api('/auth/reset-password','POST',{token,password:data.get('password')});
+        window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);
+        void refresh(true).catch(()=>undefined);
+      } else {
+        await api('/auth/forgot-password','POST',{email:data.get('email')});
+      }
+      setComplete(true);
+    } catch(error){setError(message(error));}
+    finally{setBusy(false);}
+  };
+
+  return <section className="panel auth-panel"><Brand compact/>
+    <PageTitle title={reset?'Reset your password':'Forgot your password?'}/>
+    {complete ? <p role="status">{reset?'Your password was updated. Sign in with your new password.':'If an account exists for that email, we’ll send a password reset link.'}</p>
+      : missingLink ? <p className="form-error" role="alert">This reset link is invalid. Request a new link.</p>
+      : <form className="form-stack" onSubmit={submit}>
+        {reset ? <>
+          <label>New password<input name="password" type="password" minLength={10} maxLength={128} required autoComplete="new-password"/></label>
+          <label>Confirm new password<input name="confirmPassword" type="password" minLength={10} maxLength={128} required autoComplete="new-password"/></label>
+        </> : <label>Email<input name="email" type="email" required autoComplete="email"/></label>}
+        {error&&<p className="form-error" role="alert">{error}</p>}
+        <button className="button primary" disabled={busy}>{busy?'Please wait…':reset?'Update password':'Send reset link'}</button>
+      </form>}
+    {reset&&!complete&&<p className="auth-switch"><Link to="/forgot-password">Request a new link</Link></p>}
+    <p className="auth-switch"><Link to={login}>Back to sign in</Link></p>
   </section>;
 }
 export function Profile() {
@@ -124,12 +222,6 @@ export function Profile() {
     <div className="actions"><button className="button" disabled={busy}>Save photo</button>{account.user.hasAvatar&&<button className="button outline" type="button" disabled={busy} onClick={()=>void updatePhoto('DELETE')}>Remove photo</button>}</div>
   </form></>;
 }
-export function WalletPage() {
-  const {account}=useShop();
-  if(!account) return null;
-  return <><PageTitle title="My Balance"/><div className="wallet-total panel"><Wallet size={30}/><div><p>Available wallet balance</p><strong>{money(account.user.wallet,true)}</strong></div></div>
-  <section className="wallet-history"><h2>Transaction history</h2>{account.transactions.length?<div className="rows">{account.transactions.map(row=><article className="row panel" key={row.id}><div className="row-body"><strong>{row.description}</strong><p>{date(row.date)} · {row.method}</p></div><strong>{money(row.amount,true)}</strong></article>)}</div>:<Empty title="No transactions yet"/>}</section></>;
-}
 export function DeleteAccount() {
   const {notify,refresh}=useShop();
   const navigate=useNavigate();
@@ -148,23 +240,103 @@ const articles:Record<string,{title:string;paragraphs:string[]}>={
   terms:{title:'Terms & Condition',paragraphs:['Review the design format and confirm compatibility with your embroidery machine before purchase. Access to an original file becomes available after confirmed payment or package redemption.','A package credit can be applied to an individual design while the package is active. The price, number of credits, and validity are shown before checkout.']},
   'how-to-use':{title:'How to use',paragraphs:['Search by design number, name, category, type, or format. Open a design to preview the image and technical details.','Sign in, add designs to your cart, and check out. If you have active package credits, select a credit on an individual design at checkout.','Visit Downloads to retrieve your files and check the format against your machine’s requirements.']},
 };
+function InformationPanel({paragraphs}:{paragraphs:string[]}) {
+  return <article className="panel standalone-form prose">{paragraphs.map(paragraph=><p key={paragraph}>{paragraph}</p>)}</article>;
+}
 export function Information({page}:{page:string}) {
   const {catalog,notify}=useShop();
   const company=catalog.settings[0];
   const [rating,setRating]=useState(()=>Number(localStorage.getItem('mahalaxmi-rating')||0));
   const current=articles[page];
-  if(current) return <><PageTitle title={current.title}/><article className="panel standalone-form prose">{current.paragraphs.map(paragraph=><p key={paragraph}>{paragraph}</p>)}</article></>;
+  if(current) return <><PageTitle title={current.title}/><InformationPanel paragraphs={current.paragraphs}/></>;
   if(page==='rate') return <><PageTitle title={'Rate '+brandName}/><section className="panel standalone-form"><p>How was your experience?</p><div className="stars">{[1,2,3,4,5].map(value=><button key={value} aria-label={value+' stars'} aria-pressed={rating===value} onClick={()=>setRating(value)}>{value<=rating?'★':'☆'}</button>)}</div><button className="button primary" disabled={!rating} onClick={()=>{localStorage.setItem('mahalaxmi-rating',String(rating));notify('Your rating was saved on this device.');}}>Save rating</button></section></>;
-  if(page==='telegram') return <><PageTitle title="My Order With Telegram" description="Open the store’s Telegram group or view your orders here."/><div className="panel standalone-form actions">{company?.telegram&&<ActionLink to={company.telegram}><Send size={18}/> Telegram group</ActionLink>}<ActionLink to="/downloads">View my orders</ActionLink>{!company?.telegram&&<p>Telegram has not been configured.</p>}</div></>;
-  return <><PageTitle title="Help / Contact"/><div className="panel standalone-form contact-actions">
-    {company?.phone&&<a className="button outline" href={'tel:'+company.phone}><Phone size={17}/>{company.phone}</a>}
-    {company?.email&&<a className="button outline" href={'mailto:'+company.email}><Mail size={17}/>{company.email}</a>}
-    {company?.telegram&&<ActionLink to={company.telegram}><Send size={17}/> Telegram group</ActionLink>}
-    {company?.whatsapp&&<ActionLink to={company.whatsapp}>WhatsApp group</ActionLink>}
-    {!(company?.phone||company?.email||company?.telegram||company?.whatsapp)&&<p>Store contact details have not been configured.</p>}
-    <ActionLink to="/how-to-use" className="button outline">Read the user guide</ActionLink>
-  </div></>;
+  if(page==='telegram') return <><PageTitle title="My Order With Telegram" description="Open the store’s Telegram group or view your orders here."/><div className="panel standalone-form actions">{company?.telegram&&<ActionLink to={company.telegram}><Send size={18}/> Telegram group</ActionLink>}<ActionLink to="/orders">View my orders</ActionLink>{!company?.telegram&&<p>Telegram has not been configured.</p>}</div></>;
+  const guide=articles['how-to-use'];
+  return <><PageTitle title="Help / Contact"/>
+    <section className="help-section" aria-labelledby="help-guide-title">
+      <h2 id="help-guide-title">{guide.title}</h2>
+      <InformationPanel paragraphs={guide.paragraphs}/>
+    </section>
+    <section className="help-section" aria-labelledby="help-contact-title">
+      <h2 id="help-contact-title">Contact information</h2>
+      <ContactForm/>
+      {(company?.phone||company?.email||company?.telegram||company?.whatsapp)&&<div className="contact-actions">
+        {company.phone&&<a className="button outline" href={'tel:'+company.phone}><Phone size={17}/>{company.phone}</a>}
+        {company.email&&<a className="button outline" href={'mailto:'+company.email}><Mail size={17}/>{company.email}</a>}
+        {company.telegram&&<ActionLink to={company.telegram}><Send size={17}/> Telegram group</ActionLink>}
+        {company.whatsapp&&<ActionLink to={company.whatsapp}>WhatsApp group</ActionLink>}
+      </div>}
+    </section>
+  </>;
 }
-export function PaymentResult({success}:{success:boolean}) {
-  return <div className="panel payment-result">{success?<CircleCheck size={49}/>:<CircleX size={49}/>}<h1>{success?'Payment successful':'Payment unsuccessful'}</h1><p>{success?'Your designs or package credits are ready.':'You can return to checkout or check your orders if your payment is still settling.'}</p><div className="actions">{success?<><ActionLink to="/downloads">View Downloads</ActionLink><ActionLink className="button outline" to="/packages">View Packages</ActionLink></>:<><ActionLink to="/cart">Return to cart</ActionLink><ActionLink className="button outline" to="/downloads">Check my orders</ActionLink></>}</div></div>;
+function ContactForm() {
+  const [busy,setBusy]=useState(false);
+  const [sent,setSent]=useState(false);
+  const [error,setError]=useState('');
+  const submit=async(event:FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();
+    const form=event.currentTarget;
+    setBusy(true);
+    setSent(false);
+    setError('');
+    try {
+      await api('/contact','POST',Object.fromEntries(new FormData(form)));
+      form.reset();
+      setSent(true);
+    } catch(error){setError(message(error));}
+    finally{setBusy(false);}
+  };
+  return <form className="contact-form" aria-label="Contact support" onSubmit={submit}>
+    <div className="contact-form-row">
+      <label><span className="sr-only">Name</span><input name="name" autoComplete="name" placeholder="Name" maxLength={80} required/></label>
+      <label><span className="sr-only">Email</span><input name="email" type="email" autoComplete="email" placeholder="Email" maxLength={254} required/></label>
+    </div>
+    <label><span className="sr-only">Phone (optional)</span><input name="phone" type="tel" autoComplete="tel" placeholder="Phone (optional)" maxLength={30}/></label>
+    <label><span className="sr-only">Comment</span><textarea name="comment" placeholder="Comment" maxLength={3000} required/></label>
+    <button className="button contact-submit" disabled={busy}>{busy?'Submitting…':'Submit'}</button>
+    {sent&&<p role="status">Your message was sent.</p>}
+    {error&&<p className="form-error" role="alert">{error}</p>}
+  </form>;
+}
+export function PaymentResult({success,cancelled=false}:{success:boolean;cancelled?:boolean}) {
+  return <div className="panel payment-result">{success?<CircleCheck size={49}/>:<CircleX size={49}/>}<h1>{success?'Payment successful':cancelled?'Payment cancelled':'Payment unsuccessful'}</h1><p>{success?'Your designs or package credits are ready.':cancelled?'Checkout was closed. You can return to the cart or check your orders.':'You can return to checkout or check your orders if your payment is still settling.'}</p><div className="actions">{success?<><ActionLink to="/orders">View Downloads</ActionLink><ActionLink className="button outline" to="/packages">View Packages</ActionLink></>:<><ActionLink to="/cart">Return to cart</ActionLink><ActionLink className="button outline" to="/orders">Check my orders</ActionLink></>}</div></div>;
+}
+
+export function PaymentPending() {
+  const {account,refresh}=useShop();
+  const [params]=useSearchParams();
+  const navigate=useNavigate();
+  const [error,setError]=useState('');
+  const reference=params.get('ref')||'';
+  const valid=/^[a-f0-9]{32}$/.test(reference);
+  const userId=account?.user.id;
+  useEffect(()=>{
+    if(!valid||!userId) return;
+    const controller=new AbortController();
+    let timer:number|undefined;
+    const check=async()=>{
+      try {
+        const result=await api<{status:'paid'|'pending'|'failed'}>('/payments/'+reference,'GET',undefined,controller.signal);
+        if(controller.signal.aborted) return;
+        if(result.status!=='pending') {
+          if(result.status==='paid') void refresh(true).catch(()=>undefined);
+          navigate(result.status==='paid'?'/payment/success':'/payment/failure',{replace:true});
+          return;
+        }
+      } catch(error) {
+        if(controller.signal.aborted) return;
+        if(error instanceof ApiError&&error.status<500) {setError(message(error));return;}
+      }
+      timer=window.setTimeout(()=>void check(),5000);
+    };
+    void check();
+    return ()=>{controller.abort();window.clearTimeout(timer);};
+  },[navigate,reference,refresh,userId,valid]);
+  if(!valid) return <Empty title="Payment reference unavailable" action={<ActionLink to="/orders">Check my orders</ActionLink>}/>;
+  return <AccountGate next={'/payment/pending?ref='+reference}>
+    <div className="panel payment-result"><h1>Payment pending</h1>
+      {error ? <p className="form-error" role="alert">{error}</p> : <p role="status">We’ll check for confirmation automatically. Your order appears once the payment is confirmed.</p>}
+      <ActionLink to="/orders">Check my orders</ActionLink>
+    </div>
+  </AccountGate>;
 }

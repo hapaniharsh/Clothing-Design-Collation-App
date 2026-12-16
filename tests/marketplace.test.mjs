@@ -1,39 +1,64 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
 
-let child, origin, directory;
-before(async()=>{
+async function launchServer(directory,options={},mock='') {
   const listener=createServer();
   await new Promise((done)=>listener.listen(0,'127.0.0.1',done));
   const port=listener.address().port;
   await new Promise((done)=>listener.close(done));
-  origin='http://127.0.0.1:'+port;
-  mkdirSync('data',{recursive:true});
-  directory=mkdtempSync(resolve('data','test-'));
-  const env={...process.env,PORT:String(port),HOST:'127.0.0.1',DATA_DIR:directory,DEMO_PAYMENTS:'true',ADMIN_EMAIL:'admin@mahalaxmi.test',ADMIN_PASSWORD:'admin-test-password',RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:''};
-  child=spawn(process.execPath,['server/index.mjs'],{env,stdio:['ignore','pipe','pipe']});
+  const origin='http://127.0.0.1:'+port;
+  const env={...process.env,PORT:String(port),HOST:'127.0.0.1',DATA_DIR:directory,DEMO_PAYMENTS:'true',ADMIN_EMAIL:'admin@mahalaxmi.test',ADMIN_PASSWORD:'admin-test-password',RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:'',APP_ORIGIN:origin,RESEND_API_KEY:'',PASSWORD_RESET_FROM:'',...options};
+  const child=spawn(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(mock),'server/index.mjs'],{env,stdio:['ignore','pipe','pipe']});
   let output='';
   child.stderr.on('data',data=>{output+=data;});
-  await new Promise((done,reject)=>{
-    const timer=setTimeout(()=>reject(new Error('Server startup timed out '+output)),12000);
-    child.stdout.on('data',data=>{if(String(data).includes('is running')){clearTimeout(timer);done();}});
-    child.on('exit',()=>{clearTimeout(timer);reject(new Error('Server stopped '+output));});
-  });
+  try {
+    await new Promise((done,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('Server startup timed out '+output)),12000);
+      child.stdout.on('data',data=>{if(String(data).includes('is running')){clearTimeout(timer);done();}});
+      child.on('exit',()=>{clearTimeout(timer);reject(new Error('Server stopped '+output));});
+      child.once('error',error=>{clearTimeout(timer);reject(error);});
+    });
+  } catch(error) {
+    await stopServer(child);
+    throw error;
+  }
+  return {child,origin};
+}
+async function stopServer(child) {
+  if(child?.pid&&child.exitCode===null&&!child.signalCode) await new Promise(done=>{child.once('exit',done);child.kill();});
+}
+let child, origin, directory;
+before(async()=>{
+  mkdirSync('data',{recursive:true});
+  directory=mkdtempSync(resolve('data','test-'));
+  const mailMock=`
+    import { appendFileSync } from 'node:fs';
+    import { resolve } from 'node:path';
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = (url,options) => {
+      if (url !== 'https://api.resend.com/emails') return fetchOriginal(url,options);
+      appendFileSync(resolve(process.env.DATA_DIR,'reset-mail.jsonl'),options.body+'\\n');
+      return Promise.resolve(new Response(null,{status:200}));
+    };
+  `;
+  ({child,origin}=await launchServer(directory,{RESEND_API_KEY:'test-only',PASSWORD_RESET_FROM:'accounts@mahalaxmi.test'},mailMock));
 });
 after(async()=>{
-  if(child?.exitCode===null) await new Promise(done=>{child.once('exit',done);child.kill();});
+  await stopServer(child);
   if(directory) rmSync(directory,{recursive:true,force:true});
 });
-function session() {
+function session(base=origin) {
   let cookie='';
   return async(path,{method='GET',body,status=200,headers={}}={})=>{
     const isForm=body instanceof FormData;
-    const response=await fetch(origin+path,{method,headers:{cookie,...headers,...(body&&!isForm?{'Content-Type':'application/json'}:{})},body:body ? isForm ? body : JSON.stringify(body) : undefined});
+    const response=await fetch(base+path,{method,headers:{cookie,...headers,...(body&&!isForm?{'Content-Type':'application/json'}:{})},body:body ? isForm ? body : JSON.stringify(body) : undefined});
     if(response.headers.has('set-cookie')) cookie=response.headers.get('set-cookie').split(';')[0];
     const copy=response.clone();
     assert.equal(response.status,status,await copy.text());
@@ -41,6 +66,120 @@ function session() {
   };
 }
 const register={name:'Test Customer',email:'customer@mahalaxmi.test',password:'unique-test-password'};
+test('payment capture and retries keep provider test orders private and fulfil them once',async()=>{
+  const gatewayDirectory=mkdtempSync(resolve('data','test-gateway-'));
+  const secret='local-gateway-test-secret',webhook='local-webhook-test-secret';
+  const mock=`
+    const originalFetch=globalThis.fetch;
+    let order;
+    globalThis.fetch=(url,options)=>{
+      if(url==='https://api.razorpay.com/v1/orders') {
+        const {amount,receipt}=JSON.parse(options.body);
+        order={id:'order_'+receipt,amount,currency:'INR'};
+        return Promise.resolve(Response.json(order));
+      }
+      if(url==='https://api.razorpay.com/v1/payments/pay_Authorized') {
+        return Promise.resolve(Response.json({order_id:order.id,amount:order.amount,currency:'INR',status:'authorized'}));
+      }
+      if(String(url).startsWith('https://api.razorpay.com/')) throw new Error('Unexpected mocked provider request');
+      return originalFetch(url,options);
+    };
+  `;
+  let gatewayServer;
+  try {
+    gatewayServer=await launchServer(gatewayDirectory,{RAZORPAY_KEY_ID:'rzp_test_fixture',RAZORPAY_KEY_SECRET:secret,RAZORPAY_WEBHOOK_SECRET:webhook},mock);
+    const customer=session(gatewayServer.origin),administrator=session(gatewayServer.origin),guest=session(gatewayServer.origin),other=session(gatewayServer.origin);
+    await administrator('/api/auth/login',{method:'POST',body:{email:'admin@mahalaxmi.test',password:'admin-test-password'}});
+    await customer('/api/auth/register',{method:'POST',body:register});
+    await other('/api/auth/register',{method:'POST',body:{...register,email:'other@example.test'}});
+    const listing=new FormData();
+    listing.append('data',JSON.stringify({id:'gateway-design',name:'Gateway test design',category:'category-1',price:100,original:100,format:'DST'}));
+    listing.append('image',new File([Buffer.from('not an image')],'fixture.png'));
+    listing.append('original',new File([Buffer.from('private original')],'fixture.dst'));
+    await administrator('/api/admin/catalog/products',{method:'POST',body:listing,status:400});
+    listing.set('image',new File([readFileSync('public/icon-192.png')],'fixture.png'));
+    await administrator('/api/admin/catalog/products',{method:'POST',body:listing});
+    const payment=await (await customer('/api/payments',{method:'POST',body:{method:'razorpay',item:'gateway-design'}})).json();
+    const repeated=await (await customer('/api/payments',{method:'POST',body:{method:'razorpay',item:'gateway-design'}})).json();
+    assert.deepEqual(repeated,payment);
+    await guest('/api/payments/'+payment.id,{status:401});
+    await other('/api/payments/'+payment.id,{status:404});
+    const signature=(key,value)=>createHmac('sha256',key).update(value).digest('hex');
+    const verification={razorpay_order_id:payment.order,razorpay_payment_id:'pay_Authorized',razorpay_signature:signature(secret,payment.order+'|pay_Authorized')};
+    const pending=await (await customer('/api/payments/'+payment.id+'/verify',{method:'POST',body:verification,status:202})).json();
+    assert.equal(pending.pending,true);
+    assert.deepEqual(await (await customer('/api/payments/'+payment.id)).json(),{status:'pending'});
+    await customer('/api/download/gateway-design',{status:403});
+    const event={event:'payment.captured',payload:{payment:{entity:{status:'captured',order_id:payment.order,amount:payment.amount,currency:'INR'}}}};
+    const headers={'x-razorpay-signature':signature(webhook,JSON.stringify(event))};
+    await guest('/api/webhooks/razorpay',{method:'POST',body:event,headers,status:204});
+    await guest('/api/webhooks/razorpay',{method:'POST',body:event,headers,status:204});
+    assert.deepEqual(await (await customer('/api/payments/'+payment.id)).json(),{status:'paid'});
+    const account=await (await customer('/api/me')).json();
+    assert.equal(account.orders.length,1);
+    assert.equal(account.orders[0].source,'razorpay-test');
+    await other('/api/download/gateway-design',{status:403});
+    const download=await customer('/api/download/gateway-design');
+    assert.match(download.headers.get('content-disposition'),/demo\.zip/);
+    assert.equal(Buffer.from(await download.arrayBuffer()).includes('private original'),false);
+  } finally {
+    await stopServer(gatewayServer?.child);
+    rmSync(gatewayDirectory,{recursive:true,force:true});
+  }
+});
+test('password recovery emails a single-use link and revokes old sessions',async()=>{
+  const guest=session(),customer=session();
+  const email='recovery@mahalaxmi.test';
+  const forgot=email=>guest('/api/auth/forgot-password',{method:'POST',body:{email},status:204});
+  const password='replacement-test-password';
+  const reset=(token,status)=>guest('/api/auth/reset-password',{method:'POST',body:{token,password},status});
+  const mailFile=resolve(directory,'reset-mail.jsonl');
+  const messages=()=>existsSync(mailFile) ? readFileSync(mailFile,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)) : [];
+  const waitForMail=async index=>{
+    const deadline=Date.now()+3000;
+    while(Date.now()<deadline) {
+      const mail=messages()[index];
+      if(mail) return mail;
+      await delay(25);
+    }
+    assert.fail('Timed out waiting for the password reset email');
+  };
+
+  await customer('/api/auth/register',{method:'POST',body:{...register,email}});
+  assert.equal(await (await forgot('unknown@mahalaxmi.test')).text(),'');
+  assert.deepEqual(messages(),[]);
+  assert.equal(await (await forgot(email)).text(),'');
+  const mail=await waitForMail(0);
+  await forgot(email);
+  assert.equal(messages().length,1);
+  assert.deepEqual(mail.to,[email]);
+  const link=new URL(mail.text.split('\n\n')[1]);
+  assert.equal(link.origin,origin);
+  assert.equal(link.pathname,'/reset-password');
+  assert.equal(link.search,'');
+  const token=new URLSearchParams(link.hash.slice(1)).get('token');
+  assert.match(token,/^[a-f0-9]{64}$/);
+
+  const database=new DatabaseSync(resolve(directory,'marketplace.sqlite'));
+  try {
+    const stored=database.prepare('SELECT token,expires FROM password_resets').get();
+    assert.equal(stored.token,createHash('sha256').update(token).digest('hex'));
+    assert.ok(stored.expires>Date.now());
+    database.prepare('UPDATE password_resets SET expires=?').run(Date.now()-1);
+    await reset(token,400);
+  } finally {
+    database.close();
+  }
+  await forgot(email);
+  const freshLink=new URL((await waitForMail(1)).text.split('\n\n')[1]);
+  const freshToken=new URLSearchParams(freshLink.hash.slice(1)).get('token');
+  await reset(freshToken,204);
+  await reset(freshToken,400);
+  await customer('/api/profile',{method:'PATCH',body:{name:register.name},status:401});
+  await guest('/api/auth/login',{method:'POST',body:{email,password:register.password},status:401});
+  await guest('/api/auth/login',{method:'POST',body:{email,password}});
+  await guest('/api/profile',{method:'DELETE',body:{password},status:204});
+});
 test('entitlement, demo payment, cart, ZIP, credits, admin and account flows',async()=>{
   const guest=session(),customer=session(),other=session(),administrator=session();
   const catalog=await (await guest('/api/catalog')).json();
@@ -104,7 +243,7 @@ test('entitlement, demo payment, cart, ZIP, credits, admin and account flows',as
   await administrator('/api/admin/users/'+me.user.id,{method:'PATCH',body:{adjustment:-501,description:'Would overdraw test wallet'},status:400});
   assert.equal((await (await customer('/api/me')).json()).user.wallet,500);
   const upload=new FormData();
-  upload.append('image',new File([Buffer.from('test image')],'sample.png',{type:'image/png'}));
+  upload.append('image',new File([readFileSync('public/icon-192.png')],'sample.png',{type:'image/png'}));
   upload.append('original',new File([Buffer.from('paid original')],'sample.dst',{type:'application/octet-stream'}));
   upload.append('data',JSON.stringify({id:'test123',name:'Uploaded design',original:200,price:150,format:'DST',type:'Test',category:'category-1'}));
   await administrator('/api/admin/catalog/products',{method:'POST',body:upload});
@@ -114,8 +253,20 @@ test('entitlement, demo payment, cart, ZIP, credits, admin and account flows',as
   const otherDownload=await other('/api/download/test123');
   assert.match(otherDownload.headers.get('content-disposition'),/demo.zip/);
   assert.equal(Buffer.from(await otherDownload.arrayBuffer()).includes('paid original'),false);
-  await start({method:'wallet',item:'test123'});
+  const walletPurchase={method:'wallet',item:'test123',walletAttempt:randomUUID()};
+  const [walletOrder,retry]=await Promise.all([start(walletPurchase),start(walletPurchase)]);
+  assert.equal(retry.id,walletOrder.id);
   assert.equal(await (await customer('/api/download/test123')).text(),'paid original');
+  await customer('/api/payments',{method:'POST',body:{method:'wallet',item:'150087',walletAttempt:randomUUID()},status:409});
+  await administrator('/api/admin/users/'+me.user.id,{method:'PATCH',body:{adjustment:50,description:'Refund for wallet purchase'},status:204});
+  const wallet=await (await customer('/api/me')).json();
+  assert.equal(wallet.user.wallet,400);
+  assert.deepEqual(wallet.walletTransactions.map(({kind,status,remainingBalance,productName})=>[kind,status,remainingBalance,productName]),[
+    ['refund','successful',400,''],['purchase','failed',350,'Heritage Necklines'],
+    ['purchase','successful',350,'Uploaded design'],['added','successful',500,'']
+  ]);
+  assert.equal(wallet.walletTransactions.filter(transaction=>transaction.id===walletOrder.id).length,1);
+  assert.deepEqual((await (await other('/api/me')).json()).walletTransactions,[]);
   const review={rating:5,body:'The stitching turned out well on my hoop.'};
   await other('/api/reviews/test123',{method:'PUT',body:review,status:403});
   await customer('/api/reviews/1706831',{method:'PUT',body:review,status:403});

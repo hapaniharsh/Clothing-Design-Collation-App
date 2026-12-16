@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { BarChart3, Bell, ChevronRight, CircleDollarSign, Download, Gift, Image, Layers3, Package, Plus, Search, Settings, ShoppingBag, Users, Wallet } from 'lucide-react';
+import { BarChart3, Bell, ChevronRight, CircleDollarSign, Download, Gift, Image, Layers3, MessageCircle, Package, Plus, Search, Settings, ShoppingBag, Users, Wallet } from 'lucide-react';
 import { ActionLink, Empty, Modal, PageTitle } from '../components';
 import { useShop } from '../context';
 import { api, brandName, date, message, money, type Banner, type Catalog, type Category, type Company, type Design, type Notice, type Order, type Plan, type Transaction, type User } from '../model';
 
 type Section='products'|'bulk'|'categories'|'packages'|'banners'|'notifications'|'settings';
-type Tab='report'|'users'|'orders'|'wallet'|Section;
+type Tab='report'|'users'|'orders'|'wallet'|'contact'|Section;
 type Entry=Design|Category|Plan|Banner|Notice|Company;
 type Snapshot={catalog:Omit<Catalog,'payment'>;users:User[];orders:Order[];transactions:Transaction[];report:{revenue:number;sales:number;customers:number}};
 type Field={name:string;label:string;type?:'number'|'text'|'textarea'|'category'|'items'|'format'|'file';required?:boolean;max?:number;accept?:string};
-const tabs=[{id:'report',name:'Overview',icon:BarChart3},{id:'products',name:'Designs',icon:Image},{id:'bulk',name:'Bulk packs',icon:Layers3},{id:'categories',name:'Categories',icon:Package},{id:'banners',name:'Banners',icon:Image},{id:'packages',name:'Packages',icon:Gift},{id:'notifications',name:'Notifications',icon:Bell},{id:'users',name:'Users',icon:Users},{id:'orders',name:'Orders',icon:ShoppingBag},{id:'wallet',name:'Wallet',icon:Wallet},{id:'settings',name:'Company settings',icon:Settings}] as const;
+const tabs=[{id:'report',name:'Overview',icon:BarChart3},{id:'products',name:'Designs',icon:Image},{id:'bulk',name:'Bulk packs',icon:Layers3},{id:'categories',name:'Categories',icon:Package},{id:'banners',name:'Banners',icon:Image},{id:'packages',name:'Packages',icon:Gift},{id:'notifications',name:'Notifications',icon:Bell},{id:'users',name:'Users',icon:Users},{id:'orders',name:'Orders',icon:ShoppingBag},{id:'wallet',name:'Wallet',icon:Wallet},{id:'contact',name:'Contact messages',icon:MessageCircle},{id:'settings',name:'Company settings',icon:Settings}] as const;
 const photos='.jpg,.jpeg,.png,.webp,.avif';
 const name:Field={name:'name',label:'Name',required:true};
 const title:Field={name:'title',label:'Title',required:true};
@@ -69,6 +69,28 @@ function CatalogForm({section,entry,data,onSave,onClose}:{section:Section;entry?
     </form>
   </Modal>;
 }
+type ContactMessage={id:string;name:string;email:string;phone:string;comment:string;created:string};
+function ContactMessages({query}:{query:string}) {
+  const [messages,setMessages]=useState<ContactMessage[]>();
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    const controller=new AbortController();
+    void api<ContactMessage[]>('/admin/contact-messages','GET',undefined,controller.signal)
+      .then(setMessages).catch(error=>{if(!controller.signal.aborted) setError(message(error));});
+    return ()=>controller.abort();
+  },[]);
+  if(error) return <p className="form-error" role="alert">{error}</p>;
+  if(!messages) return <p role="status">Loading messages…</p>;
+  if(!messages.length) return <Empty title="No contact messages yet"/>;
+  const search=query.trim().toLowerCase();
+  const filtered=messages.filter(({name,email,phone,comment})=>[name,email,phone,comment].some(value=>value.toLowerCase().includes(search)));
+  if(!filtered.length) return <Empty title="No matching messages"/>;
+  return <div>{filtered.map(({id,name,email,phone,comment,created})=><article className="contact-message" key={id}>
+    <h3>{name}</h3>
+    <p className="subtle"><a href={'mailto:'+encodeURIComponent(email).replace('%40','@')}>{email}</a>{phone&&' · '+phone} · <time dateTime={created}>{date(created)}</time></p>
+    <p className="contact-comment">{comment}</p>
+  </article>)}</div>;
+}
 export function Admin() {
   const {account,notify,refreshCatalog,refresh}=useShop();
   const [tab,setTab]=useState<Tab>('report'),[snapshot,setSnapshot]=useState<Snapshot>();
@@ -115,6 +137,7 @@ export function Admin() {
       {tab==='orders'&&!snapshot.orders.length&&<Empty title="No orders found"/>}
       {tab==='wallet'&&snapshot.transactions.filter(item=>matches(item.description,item.email||'')).map(row=><div className="admin-record" key={row.id}><div className="row-body"><strong>{row.description}</strong><p>{row.email} · {date(row.date)} · {row.method}</p></div><strong>{money(row.amount,true)}</strong></div>)}
       {tab==='wallet'&&!snapshot.transactions.length&&<Empty title="No transactions yet"/>}
+      {tab==='contact'&&<ContactMessages query={query}/>}
     </section>
   </div>
   {editor&&<CatalogForm section={editor.section} entry={editor.entry} data={snapshot} onSave={update} onClose={()=>setEditor(undefined)}/>}
