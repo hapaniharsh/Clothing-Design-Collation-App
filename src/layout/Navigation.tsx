@@ -34,12 +34,12 @@ export function Topbar() {
   const logo=companyLogo && companyLogo!=='/brand.svg' ? companyLogo : uploadedLogo;
   return <header className="topbar"><div className="topbar-inner">
     <div className="topbar-left">
+      <button type="button" className="icon-button topbar-menu" aria-label="Open menu" aria-haspopup="dialog" aria-controls="account-menu" onClick={openDrawer}><Menu size={24} aria-hidden="true"/></button>
       <Link className="topbar-brand" to="/" aria-label={brandName+' home'}>
         <span className={'topbar-logo'+(logo===uploadedLogo?' topbar-logo-contrast':'')}>
           <img src={logo} alt={brandName}/>
         </span>
       </Link>
-      <button type="button" className="icon-button topbar-menu" aria-label="Open menu" aria-haspopup="dialog" aria-controls="account-menu" onClick={openDrawer}><Menu size={24} aria-hidden="true"/></button>
     </div>
     <nav className="desktop-nav" aria-label="Main navigation">{primaryNav.map(({to,label})=><Link to={to} key={to} className={to===current?'active':''} aria-current={to===current?'page':undefined}>{label}</Link>)}</nav>
     <div className="topbar-actions">

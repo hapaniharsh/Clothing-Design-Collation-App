@@ -248,7 +248,7 @@ test('Favourite Designs keeps saved products after refresh and removes them with
   await desktopFavourites.click();
   await expect(page.getByRole('heading',{name:'No Favourite Designs Yet'})).toBeVisible();
 });
-test('the logo precedes the hamburger and the existing sidebar slides open',async({page})=>{
+test('the hamburger precedes the logo and the existing sidebar slides open',async({page})=>{
   await page.emulateMedia({reducedMotion:'no-preference'});
   for (const width of [300,320,1440]) {
     await page.setViewportSize({width,height:820});
@@ -258,24 +258,21 @@ test('the logo precedes the hamburger and the existing sidebar slides open',asyn
     const left=await header.locator('.topbar-left').boundingBox();
     const logo=await header.locator('.topbar-logo').boundingBox();
     const icon=await menu.locator('svg').boundingBox();
-    expect(logo.x).toBe(left.x);
-    expect(icon.x+icon.width).toBe(left.x+left.width);
+    expect(icon.x).toBe(left.x);
+    expect(logo.x+logo.width).toBe(left.x+left.width);
     expect(icon.width).toBe(24);
     expect(icon.height).toBe(24);
-    expect(icon.x-logo.x-logo.width).toBeCloseTo(16,0);
+    expect(logo.x-icon.x-icon.width).toBeCloseTo(16,0);
     expect(icon.y+icon.height/2).toBeCloseTo(logo.y+logo.height/2,0);
     const actions=await header.locator('.topbar-actions').boundingBox();
-    expect(icon.x+icon.width).toBeLessThanOrEqual(actions.x);
+    expect(logo.x+logo.width).toBeLessThanOrEqual(actions.x);
     expect(actions.x+actions.width).toBeLessThanOrEqual(width);
     const drawer=page.locator('#account-menu');
-    await drawer.evaluate(element=>{
-      element.addEventListener('animationstart',()=>{
-        element.dataset.entryX=String(element.getBoundingClientRect().x);
-      },{once:true});
-    });
+    const pauseEntry=await page.addStyleTag({content:'.drawer[open] { animation-play-state: paused; }'});
     await menu.click();
     await expect(page.getByRole('dialog',{name:'Account menu'})).toBeVisible();
-    await expect.poll(async()=>Number(await drawer.getAttribute('data-entry-x'))).toBeLessThan(0);
+    await expect.poll(async()=>(await drawer.boundingBox()).x).toBeLessThan(0);
+    await pauseEntry.evaluate(element=>element.remove());
     await expect.poll(async()=>(await drawer.boundingBox()).x).toBe(0);
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();

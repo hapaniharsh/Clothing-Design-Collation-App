@@ -20,7 +20,7 @@
 }
 .topbar-actions > .icon-button { width:44px; height:44px; }
 .topbar-menu { width:24px; height:44px; border:0; }
-.topbar-menu::before { content:''; position:absolute; inset:0 0 0 -12px; }
+.topbar-menu::before { content:''; position:absolute; inset:0 -12px 0 0; }
 .topbar-actions .count { top:1px; right:0; }
 .site-search-dialog .search { margin:0; }
 .home-shell { padding:30px 26px 108px; }
