@@ -27,11 +27,33 @@ function App() {
   </ShopContext.Provider>;
 }
 
+// Supabase can fall back to the Site URL if the requested redirect is missing.
+const base=import.meta.env.BASE_URL;
+// Keep API calls and session cookies on the marketplace origin when a host is configured.
+const server=import.meta.env.VITE_MARKETPLACE_ORIGIN;
+if(base!=='/' && server) {
+  const route=location.pathname.slice(base.length).replace(/\/$/,'');
+  location.replace(server+'/'+route+location.search+location.hash);
+}
+function routeRecovery() {
+  const fragment=new URLSearchParams(window.location.hash.slice(1));
+  if(fragment.has('token') || fragment.get('type')==='recovery' || fragment.get('error_code')==='otp_expired') {
+    const token=fragment.get('token');
+    const recoveryHash=token && /^[a-f0-9]{32,128}$/i.test(token) ? '#token='+token : '';
+    window.history.replaceState(window.history.state,'',base+'reset-password'+recoveryHash);
+  }
+}
+routeRecovery();
+
 const navigation=performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-if (navigation?.type==='reload') {
+// Pages serves generated directory indexes with a trailing slash.
+if(base!=='/' && location.pathname!==base && location.pathname.endsWith('/')) {
+  history.replaceState(history.state,'',location.pathname.slice(0,-1)+location.search+location.hash);
+}
+if (base==='/' && navigation?.type==='reload') {
   window.history.scrollRestoration='manual';
-  if(!/^\/(reset-password|payment\/pending)\/?$/i.test(window.location.pathname)) window.history.replaceState(window.history.state,'','/');
+  if(!/^\/(login|register|forgot-password|reset-password|payment\/pending)\/?$/i.test(window.location.pathname)) window.history.replaceState(window.history.state,'','/');
 }
 
-createRoot(document.getElementById('root')!).render(<BrowserRouter><App/></BrowserRouter>);
-if (import.meta.env.PROD && 'serviceWorker' in navigator) window.addEventListener('load',()=>void navigator.serviceWorker.register('/sw.js').catch(()=>undefined));
+createRoot(document.getElementById('root')!).render(<BrowserRouter basename={base}><App/></BrowserRouter>);
+if (import.meta.env.PROD && 'serviceWorker' in navigator) window.addEventListener('load',()=>void navigator.serviceWorker.register(base+'sw.js',{updateViaCache:'none'}).catch(()=>undefined));

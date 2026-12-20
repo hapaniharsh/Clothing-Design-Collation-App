@@ -14,7 +14,7 @@ test('the service worker refreshes artwork, retains versioned assets and bypasse
     put:async(request,response)=>{stored.set(request.url,response.clone());},
   };
   runInNewContext(readFileSync('public/sw.js','utf8'),{
-    self:{location:{origin},addEventListener:(name,handler)=>handlers.set(name,handler)},
+    self:{registration:{scope:origin+'/'},location:{origin},addEventListener:(name,handler)=>handlers.set(name,handler)},
     caches:{open:async()=>cache},
     fetch:async()=>{
       if(offline) throw new Error('Offline');

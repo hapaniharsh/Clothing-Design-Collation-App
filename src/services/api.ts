@@ -1,3 +1,6 @@
+export const staticStorefront=import.meta.env.BASE_URL!=='/';
+export const offlineMessage='This public catalog supports browsing only. Account and checkout services are unavailable.';
+
 export class ApiError extends Error {
   constructor(readonly status:number, message:string) {
     super(message);
@@ -6,6 +9,15 @@ export class ApiError extends Error {
 }
 
 export async function api<T = void>(path: string, method='GET', data?: unknown, signal?:AbortSignal): Promise<T> {
+  if(staticStorefront) {
+    if(method==='GET' && path==='/me') return null as T;
+    if(method==='GET' && path==='/storefront') return {metrics:{}} as T;
+    if(method==='GET' && path==='/reviews') return [] as T;
+    if(method!=='GET' || path!=='/catalog') throw new ApiError(503,offlineMessage);
+    const catalog=await fetch(import.meta.env.BASE_URL+'catalog.json',{signal,cache:'no-cache'});
+    if(!catalog.ok) throw new ApiError(catalog.status,'Could not load the catalog.');
+    return catalog.json();
+  }
   const isForm = data instanceof FormData;
   const response = await fetch('/api'+path,{
     method, signal,

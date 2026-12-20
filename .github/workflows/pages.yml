@@ -1,0 +1,72 @@
+name: Verify and publish storefront
+on:
+  push:
+    branches: [supabase-render-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketplace-pages
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable-test-only
+          POSTGRES_DB: marketplace_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Test PostgreSQL, data import and storage
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/marketplace_test?sslmode=disable
+          TEST_POSTGRES_IMPORT_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/postgres?sslmode=disable
+          TEST_STORAGE: mock
+        run: |
+          SUPABASE_DATABASE_URL="$TEST_POSTGRES_URL" npm run db:setup
+          npm test
+      - run: npm run build:pages
+      - run: TEST_CHROME="$(which google-chrome)" node tests/pages.mjs
+      - name: Connect to hosted marketplace if configured
+        env:
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+        run: |
+          if [ -n "$APP_ORIGIN" ]; then
+            curl --fail --silent --show-error --max-time 90 "$APP_ORIGIN/healthz"
+            npm run build:pages
+          fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist-pages
+
+  deploy:
+    needs: verify
+    if: github.ref == 'refs/heads/supabase-render-preview'
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

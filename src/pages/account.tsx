@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { CalendarDays, CircleCheck, CircleX, Download, ExternalLink, Gift, Heart, Layers3, Mail, Phone, Send, ShieldCheck, ShoppingBag, Trash2 } from 'lucide-react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Eye, EyeOff, CalendarDays, CircleCheck, CircleX, Download, ExternalLink, Gift, Heart, Layers3, Mail, Phone, Send, ShieldCheck, ShoppingBag, Trash2 } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ActionLink, Brand, DesignGrid, Empty, IconButton, Modal, PageTitle } from '../components';
 import { useShop } from '../context';
-import { ApiError } from '../services/api';
+import { ApiError, staticStorefront, offlineMessage } from '../services/api';
 import { ReviewOrder } from './reviews';
 import { api, brandName, date, designUrl, downloadUrl, message, money, type Order } from '../model';
 
@@ -133,62 +133,95 @@ export function AuthPage({register=false}:{register?:boolean}) {
     finally{setBusy(false);}
   };
   return <section className="panel auth-panel"><Brand compact/><PageTitle title={register?'Create your account':'Welcome back'} description={register?'Register to purchase and download designs.':'Sign in with your email and password.'}/>
+    {staticStorefront&&<p role="status">{offlineMessage}</p>}
     <form className="form-stack" onSubmit={submit}>
-      {register&&<><label>Full name<input name="name" maxLength={80} required autoComplete="name"/></label><label>Mobile number <span className="subtle">(optional)</span><input name="phone" type="tel" maxLength={25} autoComplete="tel"/></label></>}
-      <label>Email<input name="email" type="email" required autoComplete="email"/></label>
-      <label>Password<input name="password" type="password" minLength={register?10:1} maxLength={128} required autoComplete={register?'new-password':'current-password'}/></label>
+      {register&&<><label>Full name<input name="name" disabled={staticStorefront} maxLength={80} required autoComplete="name"/></label><label>Mobile number <span className="subtle">(optional)</span><input name="phone" disabled={staticStorefront} type="tel" maxLength={25} autoComplete="tel"/></label></>}
+      <label>Email<input name="email" disabled={staticStorefront} type="email" required autoComplete="email"/></label>
+      <label>Password<input name="password" disabled={staticStorefront} type="password" minLength={register?10:1} maxLength={128} required autoComplete={register?'new-password':'current-password'}/></label>
       {!register&&<Link className="auth-recovery-link" to={'/forgot-password?next='+encodeURIComponent(redirect)}>Forgot password?</Link>}
-      {error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy}>{busy?'Please wait…':register?'Create account':'Sign in'}</button>
+      {error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy||staticStorefront}>{busy?'Please wait…':register?'Create account':'Sign in'}</button>
     </form><p className="auth-switch">{register?'Already have an account?':'New to '+brandName+'?'} <Link to={(register?'/login':'/register')+'?next='+encodeURIComponent(redirect)}>{register?'Sign in':'Create account'}</Link></p>
   </section>;
 }
+function PasswordField({confirm=false}:{confirm?:boolean}) {
+  const [visible,setVisible]=useState(false);
+  const name=confirm?'confirmPassword':'password';
+  const title=confirm?'Confirm new password':'New password';
+  const Icon=visible?EyeOff:Eye;
+  return <div>
+    <label htmlFor={name}>{title}</label>
+    <div className="recovery-field">
+      <input id={name} name={name} type={visible?'text':'password'} minLength={10} maxLength={128} required autoComplete="new-password"/>
+      <button type="button" aria-label={(visible?'Hide ':'Show ')+title.toLowerCase()} onClick={()=>setVisible(!visible)}>
+        <Icon size={19} aria-hidden="true"/>
+      </button>
+    </div>
+  </div>;
+}
+
 export function PasswordRecovery({reset=false}:{reset?:boolean}) {
-  const {hash}=useLocation();
   const [params]=useSearchParams();
-  const {refresh}=useShop();
+  const {refresh,notify}=useShop();
+  const navigate=useNavigate();
+  const [token]=useState(()=>reset?new URLSearchParams(window.location.hash.slice(1)).get('token'):'');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [complete,setComplete]=useState(false);
-  const token=new URLSearchParams(hash.slice(1)).get('token') ?? '';
-  const missingLink=reset && !/^[a-f0-9]{64}$/.test(token);
+  const [sent,setSent]=useState(false);
+  const [seconds,setSeconds]=useState(0);
+  const [invalid,setInvalid]=useState(reset&&!/^[a-f0-9]{32,128}$/i.test(token||''));
   const next=params.get('next');
   const login=next ? '/login?next='+encodeURIComponent(next) : '/login';
+  useLayoutEffect(()=>{
+    if(reset && (window.location.hash||window.location.search)) navigate('/reset-password',{replace:true});
+  },[reset,navigate]);
+  useEffect(()=>{
+    if(!seconds) return;
+    const timer=window.setTimeout(()=>setSeconds(seconds-1),1000);
+    return ()=>clearTimeout(timer);
+  },[seconds]);
 
   const submit=async(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault();
+    if(busy||seconds||invalid) return;
     const data=new FormData(event.currentTarget);
+    const email=String(data.get('email')).trim();
+    const password=String(data.get('password'));
+    if(!reset&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Enter a valid email address.');
+    if(reset && (password.length<10 || password.length>128)) return setError('Enter a password of 10 to 128 characters.');
+    if(reset && password!==data.get('confirmPassword')) return setError('The passwords must match.');
     setError('');
-    if(reset && data.get('password')!==data.get('confirmPassword')) {
-      setError('The passwords must match.');
-      return;
-    }
     setBusy(true);
     try {
       if(reset) {
-        await api('/auth/reset-password','POST',{token,password:data.get('password')});
-        window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);
-        void refresh(true).catch(()=>undefined);
+        await api('/auth/reset-password','POST',{token,password});
+        await refresh(true).catch(()=>undefined);
+        navigate('/login',{replace:true});
+        notify('Your password was updated. Sign in with your new password.');
       } else {
-        await api('/auth/forgot-password','POST',{email:data.get('email')});
+        await api('/auth/forgot-password','POST',{email});
+        setSent(true);
+        setSeconds(60);
       }
-      setComplete(true);
-    } catch(error){setError(message(error));}
-    finally{setBusy(false);}
+    } catch(error) {
+      if(reset && error instanceof ApiError && [400,422,502].includes(error.status)) setInvalid(true);
+      setError(message(error));
+    } finally {setBusy(false);}
   };
-
   return <section className="panel auth-panel"><Brand compact/>
     <PageTitle title={reset?'Reset your password':'Forgot your password?'}/>
-    {complete ? <p role="status">{reset?'Your password was updated. Sign in with your new password.':'If an account exists for that email, we’ll send a password reset link.'}</p>
-      : missingLink ? <p className="form-error" role="alert">This reset link is invalid. Request a new link.</p>
-      : <form className="form-stack" onSubmit={submit}>
-        {reset ? <>
-          <label>New password<input name="password" type="password" minLength={10} maxLength={128} required autoComplete="new-password"/></label>
-          <label>Confirm new password<input name="confirmPassword" type="password" minLength={10} maxLength={128} required autoComplete="new-password"/></label>
-        </> : <label>Email<input name="email" type="email" required autoComplete="email"/></label>}
-        {error&&<p className="form-error" role="alert">{error}</p>}
-        <button className="button primary" disabled={busy}>{busy?'Please wait…':reset?'Update password':'Send reset link'}</button>
-      </form>}
-    {reset&&!complete&&<p className="auth-switch"><Link to="/forgot-password">Request a new link</Link></p>}
+    {staticStorefront&&<p role="status">{offlineMessage}</p>}
+    {!invalid&&!staticStorefront&&<form className="form-stack" onSubmit={submit}>
+      {reset ? <>
+        <p className="subtle">Choose a new password of 10 to 128 characters.</p>
+        <PasswordField/><PasswordField confirm/>
+      </> : <label>Email<input name="email" type="email" maxLength={254} required autoComplete="email" readOnly={busy} onChange={()=>{setSent(false);setError('');}}/></label>}
+      {sent&&<p role="status">If an account exists for that email, we will send a password reset link. Check your inbox and spam folder.</p>}
+      <button className="button primary" disabled={busy||seconds>0}>
+        {busy?(reset?'Updating...':'Sending...'):reset?'Update password':seconds?'Resend in '+seconds+'s':sent?'Resend reset link':'Send reset link'}
+      </button>
+    </form>}
+    {(invalid||error)&&<p className="form-error" role="alert">{error||'This reset link is invalid, expired or already used.'}</p>}
+    {reset&&<p className="auth-switch"><Link to="/forgot-password">Resend reset link</Link></p>}
     <p className="auth-switch"><Link to={login}>Back to sign in</Link></p>
   </section>;
 }

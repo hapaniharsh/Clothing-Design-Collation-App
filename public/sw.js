@@ -1,23 +1,25 @@
-const CACHE = 'm-tanish-shell-v4';
-const OFFLINE = '/offline.html';
-const CORE = [OFFLINE,'/offline.css','/brand.svg','/icon-192.png','/icon-512.png'];
+const base=new URL(self.registration.scope).pathname;
+const prefix=base==='/'?'m-tanish-shell-':'m-tanish:'+base+':';
+const CACHE = prefix+'v5';
+const OFFLINE = base+'offline.html';
+const CORE = ['offline.html','offline.css','brand.svg','icon-192.png','icon-512.png'].map(path=>base+path);
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE && (key.startsWith('m-tanish-shell-') || key.startsWith('mahalaxmi-shell-'))).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE && (key.startsWith(prefix) || (base==='/' && key.startsWith('mahalaxmi-shell-')))).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(base) || url.pathname.startsWith(base+'api/') || url.pathname.startsWith(base+'uploads/')) return;
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).catch(() => caches.match(OFFLINE)));
     return;
   }
-  const versioned = url.pathname.startsWith('/assets/');
-  if (versioned || CORE.includes(url.pathname) || url.pathname.startsWith('/media/')) {
+  const versioned = url.pathname.startsWith(base+'assets/');
+  if (versioned || CORE.includes(url.pathname) || url.pathname.startsWith(base+'media/')) {
     event.respondWith(caches.open(CACHE).then(async cache => {
       if (versioned) {
         const cached = await cache.match(request);

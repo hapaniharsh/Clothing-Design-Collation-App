@@ -19,7 +19,20 @@ Use **Company settings** to update the storefront’s support details and social
 
 ## Password reset email
 
-To enable password reset email, set `RESEND_API_KEY`, set `PASSWORD_RESET_FROM` to a sender on your verified Resend domain, and set `APP_ORIGIN` to the exact public origin, such as `https://your-marketplace.example`. Restart the server after changing these settings. Customers can request a link under **Forgot password?** on the sign-in page. Reset links expire after 30 minutes. [Resend email API](https://resend.com/docs/api-reference/emails/send-email)
+The Express app serves the reset form and the session API on the same origin. Configure the server with `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `APP_ORIGIN` (the public HTTPS origin, without a path). Render can supply `RENDER_EXTERNAL_URL` instead. Keep the secret key on the server. Locally the default callback is `http://127.0.0.1:5173/reset-password` with the port taken from PORT.
+
+1. In Supabase Authentication ? URL Configuration, set Site URL to the deployed marketplace origin. Add its exact `/reset-password` URL to Redirect URLs. For local testing, add the exact loopback URL with your port to your test project.
+2. Under Authentication ? Email Templates ? Reset Password, use this link. The default confirmation link creates a browser session that this server-managed flow does not use.
+
+   ```html
+   <a href="{{ .RedirectTo }}#token={{ .TokenHash }}">Reset password</a>
+   ```
+
+3. Enable email authentication and configure production SMTP with link tracking disabled. Supabase controls link expiry. Restart the app after changing environment variables.
+4. Once the full app is live, set the GitHub Actions repository variable `APP_ORIGIN` to its HTTPS origin and run the Pages workflow again. Verify `https://hapaniharsh.github.io/Clothing-Design-Collation-App/reset-password/` opens the marketplace reset screen. Add this URL including the trailing slash to Redirect URLs and set the server?s `PASSWORD_RESET_REDIRECT_URL` to it. Leave this override unset until the callback works.
+5. Use a test marketplace account to request an email. Open the email in a private browser, set a different password and sign in. Verify that the previous password, old sessions and reused link fail. Avoid logging email links, request bodies or cookies.
+
+The server provisions a Supabase identity for legacy accounts on first request. The existing login keeps working until a verified recovery succeeds. The server requires the identity's app_metadata.marketplace_id to match the marketplace user ID. If an existing Supabase identity conflicts, verify ownership and reconcile it administratively before retrying. Use a separate Supabase project for development.
 
 ## Production and Razorpay
 
@@ -30,7 +43,13 @@ npm start
 
 Serve the app over HTTPS with a persistent, backed-up `DATA_DIR`. Set `APP_ORIGIN` to the public origin and enable `COOKIE_SECURE`. Set `TRUST_PROXY` only to the number of trusted reverse proxies between the browser and the application. Keep the application and its data on the same persistent host. To install the app, use the browser’s install command on the production build over HTTPS or localhost.
 
-Deploy the production build and Node API together at the root of the same origin. The Express server serves direct page links, the API, authenticated downloads, and the Razorpay webhook. GitHub Pages can publish static assets, but this build requires a running Node server and a persistent disk. It also uses root-relative API, asset, and service worker paths. [GitHub Pages hosting documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages)
+Deploy the production build and Node API together at the root of the same origin. The Express server serves direct page links, the API, authenticated downloads and the Razorpay webhook.
+
+### GitHub Pages
+
+The workflow on `supabase-render-preview` publishes only `dist-pages/`. Without an APP_ORIGIN repository variable, Pages displays the bundled public catalog and guest lists. It cannot run the Express API. No account data, payment credentials, private downloads or database files are included. Setting APP_ORIGIN and rebuilding routes visitors to the full marketplace so cookies and the API share one origin. Use GitHub Actions as the Pages source.
+
+Run `npm run build:pages` and `node tests/pages.mjs` to check the standalone catalog locally. Set TEST_CHROME to a Chrome executable when Playwright browsers are unavailable.
 
 Use a fresh production data directory so test accounts, orders, and wallet credits stay in the test environment. Upload real listings and original embroidery files through the admin dashboard. Seeded design listings are hidden when Razorpay is configured. Add your customer support details and review the store policy copy for your business before publishing.
 
@@ -55,7 +74,7 @@ Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `SUPABASE_STORAGE_BUCKET=mtanish-f
 
 ## Public preview on Render
 
-The `render.yaml` Blueprint builds and starts the app as an HTTPS web service. connect this GitHub repository in the Render dashboard and create the Blueprint from the supabase-render-preview branch, and enter `SUPABASE_URL`, `SUPABASE_DATABASE_URL` and `SUPABASE_SECRET_KEY` in the service Environment settings. Use the **Session pooler** connection string when the deployment host cannot reach the direct IPv6 endpoint. Use a preview database for checkout and account testing. The preview disables demo payments, and live payments and reset emails require their separate provider settings. [Render web services](https://render.com/docs/web-services)
+The `render.yaml` Blueprint builds and starts the app as an HTTPS web service. connect this GitHub repository in the Render dashboard and create the Blueprint from the supabase-render-preview branch, and enter `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_DATABASE_URL` and `SUPABASE_SECRET_KEY` in the service Environment settings. Use the **Session pooler** connection string when the deployment host cannot reach the direct IPv6 endpoint. Use a preview database for checkout and account testing. The preview disables demo payments, and live payments and reset emails require their separate provider settings. [Render web services](https://render.com/docs/web-services)
 
 ## Verification
 

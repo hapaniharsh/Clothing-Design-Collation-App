@@ -1,3 +1,5 @@
+import { callbackPage } from '../../server/build-pages-callback.mjs';
+import { readFileSync as readMail } from 'node:fs';
 import { test, expect } from '@playwright/test';
 
 const pages=['/product-design','/bulk','/categories','/categories/category-1','/design/1706831','/bulk/150091','/cart','/packages','/notifications','/orders','/downloads','/reviews','/favourites','/login','/register','/forgot-password','/reset-password','/privacy','/terms','/contact','/rate','/how-to-use','/telegram','/wallet','/profile','/delete-account','/admin','/payment/success','/payment/failure','/payment/cancelled','/payment/pending'];
@@ -457,34 +459,66 @@ test('contact form submits a message to the admin dashboard',async({page})=>{
   await expect(page.getByText(comment,{exact:true})).toBeVisible();
   await expect(page.getByRole('link',{name:'support-test@example.com'})).toBeVisible();
 });
+test('expired recovery at the site URL stays on reset and clears the fragment',async({page})=>{
+  await page.goto('/#error=access_denied&error_code=otp_expired');
+  await expect(page).toHaveURL('/reset-password');
+  await expect(page.getByRole('alert')).toContainText('expired');
+  await page.reload();
+  await expect(page).toHaveURL('/reset-password');
+  await page.getByRole('link',{name:'Resend reset link'}).click();
+  await page.getByRole('link',{name:'Back to sign in'}).click();
+  await expect(page).toHaveURL('/login');
+});
+
 test('forgot password is reachable from sign in',async({page})=>{
-  const token='a'.repeat(64);
-  await page.route('**/api/auth/forgot-password',async route=>{
-    expect(route.request().postDataJSON()).toEqual({email:'customer@example.com'});
-    await route.fulfill({status:204});
-  });
-  await page.route('**/api/auth/reset-password',async route=>{
-    expect(route.request().postDataJSON()).toEqual({token,password:'replacement-password'});
-    await route.fulfill({status:204});
-  });
+  test.skip(!process.env.TEST_MAIL_FILE,'Requires isolated test mailbox');
+  const email='browser-recovery@example.com';
+  const signup=await page.request.post('/api/auth/register',{data:{name:'Recovery',email,password:'original-password'}});
+  expect(signup.ok()).toBeTruthy();
+  await page.request.post('/api/auth/logout');
+  await page.setViewportSize({width:375,height:760});
   await page.goto('/login?next=%2Fdownloads');
   await page.getByRole('link',{name:'Forgot password?'}).click();
   await expect(page.getByRole('link',{name:'Back to sign in'})).toHaveAttribute('href','/login?next=%2Fdownloads');
-  await page.getByLabel('Email',{exact:true}).fill('customer@example.com');
+  const address=page.getByLabel('Email',{exact:true});
+  await address.fill('bad@example');
+  await page.getByRole('button',{name:'Send reset link'}).click();
+  await expect(page.getByRole('alert')).toContainText('valid email');
+  await address.fill(email);
   await page.getByRole('button',{name:'Send reset link'}).click();
   await expect(page.getByText('If an account exists for that email',{exact:false})).toBeVisible();
-  await page.goto('/reset-password#token='+token);
-  await page.reload();
-  await expect(page).toHaveURL('/reset-password#token='+token);
+  await expect(page.getByRole('button',{name:/Resend in/})).toBeDisabled();
+  const {link}=JSON.parse(readMail(process.env.TEST_MAIL_FILE,'utf8').trim());
+  const callback='https://hapaniharsh.github.io/Clothing-Design-Collation-App/reset-password/';
+  expect(link.split('#')[0]).toBe(callback);
+  const body=callbackPage(new URL(page.url()).origin);
+  await page.route(callback,route=>route.fulfill({contentType:'text/html',body}));
+  await page.goto(link);
+  await expect(page).toHaveURL('/reset-password');
+  await page.getByRole('button',{name:'Show new password'}).click();
+  await expect(page.getByLabel('New password',{exact:true})).toHaveAttribute('type','text');
+  await page.getByRole('button',{name:'Hide new password'}).click();
   await page.getByLabel('New password',{exact:true}).fill('replacement-password');
-  await page.getByLabel('Confirm new password').fill('different-password');
+  await page.getByLabel('Confirm new password',{exact:true}).fill('different-password');
   await page.getByRole('button',{name:'Update password'}).click();
   await expect(page.getByRole('alert')).toHaveText('The passwords must match.');
-  await page.getByLabel('Confirm new password').fill('replacement-password');
+  await page.getByLabel('Confirm new password',{exact:true}).fill('replacement-password');
   await page.getByRole('button',{name:'Update password'}).click();
   await expect(page.getByText('Your password was updated.',{exact:false})).toBeVisible();
-  await page.getByRole('link',{name:'Back to sign in'}).click();
+  await expect(page).toHaveURL('/login');
   await expect(page.getByRole('heading',{name:'Welcome back'})).toBeVisible();
+  await page.setViewportSize({width:1280,height:800});
+  await page.getByLabel('Email',{exact:true}).fill(email);
+  await page.getByLabel('Password',{exact:true}).fill('replacement-password');
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await expect(page).toHaveURL('/');
+  await page.goto(link);
+  await page.getByLabel('New password',{exact:true}).fill('another-password');
+  await page.getByLabel('Confirm new password',{exact:true}).fill('another-password');
+  await page.getByRole('button',{name:'Update password'}).click();
+  await expect(page.getByRole('alert')).toContainText('already used');
+  await page.getByRole('link',{name:'Resend reset link'}).click();
+  await expect(page).toHaveURL('/forgot-password');
 });
 for (const [width,height,columns] of viewports) {
   const name=String(width);

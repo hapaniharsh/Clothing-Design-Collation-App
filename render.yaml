@@ -23,6 +23,8 @@ services:
         sync: false
       - key: SUPABASE_DB_CA_FILE
         value: server/certs/supabase-ca.crt
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
       - key: SUPABASE_SECRET_KEY
         sync: false
       - key: SUPABASE_STORAGE_BUCKET

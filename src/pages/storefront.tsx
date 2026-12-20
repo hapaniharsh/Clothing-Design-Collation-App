@@ -67,7 +67,7 @@ export function Carousel({reviews}:{reviews:Review[]}) {
   }} onTouchEnd={onTouchEnd} onClickCapture={event=>{if(swipe.current&&event.detail){event.preventDefault();swipe.current=false;}}}>
     <svg className="hero-defs" width="0" height="0" aria-hidden="true"><defs><clipPath id="embroidery-hero" clipPathUnits="objectBoundingBox"><path d="M.025 0 H.975 Q1 0 1 .071 V.93 Q1 1 .975 1 H.44 C.407 1 .42 .872 .358 .872 H.075 C.025 .872 0 .84 0 .775 V.071 Q0 0 .025 0Z"/></clipPath></defs></svg>
     {entries.map((entry,i)=>{
-      const model=entry.image==='/media/hero-model.png';
+      const model=entry.image===import.meta.env.BASE_URL+'media/hero-model.png';
       return <div key={entry.id} className={'slide '+(i===active?'shown':'')} aria-hidden={i!==active} inert={i!==active}><ActionLink className="slide-link" to={entry.link}>
         <div className="hero-stage">{!model&&<img className="hero-image" src={entry.image} alt="" decoding="async" fetchPriority={i===active?'auto':'low'}/>}<div className="hero-shade"/></div>
         {model&&<img className="hero-model" src={entry.image} alt="Model wearing a floral embroidered lehenga" fetchPriority="high"/>}

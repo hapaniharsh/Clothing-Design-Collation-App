@@ -14,7 +14,7 @@ import { brandName, withBrandCopy, now, id, hash, clean, email, validEmail, fail
 import { registerPaymentWebhook, registerPayments } from './payments.mjs';
 import { registerAdmin } from './admin.mjs';
 import { sampleStitch, zip } from './archive.mjs';
-import { resetEmailEnabled, sendPasswordReset } from './password-email.mjs';
+import { registerRecovery, checkSupabasePassword, removeIdentity } from './recovery.mjs';
 import { walletHistory } from './wallet.mjs';
 import { imageMediaType } from './image.mjs';
 import { storageEnabled, checkBucket, fileMime, validFileName, openFile } from './storage.mjs';
@@ -95,6 +95,11 @@ const passwordInput = (value, register) => {
   if (typeof value !== 'string' || value.length > 128 || value.length < (register ? 10 : 1)) fail(400,register ? 'Enter a password of 10 to 128 characters.' : 'Enter your password.');
   return value;
 };
+async function verifyPassword(storedUser,password) {
+  const stored=storedUser?.password || dummy;
+  if(stored.startsWith('supabase:')) return checkSupabasePassword(storedUser,password);
+  return safeEqual(await passHash(password,stored.split(':')[0]),stored);
+}
 app.post('/api/auth/register',async(req,res) => {
   await limit(req);
   const address=email(req.body.email), name=clean(req.body.name,80), phone=clean(req.body.phone,25), password=passwordInput(req.body.password,true);
@@ -108,54 +113,11 @@ app.post('/api/auth/register',async(req,res) => {
 app.post('/api/auth/login',async(req,res) => {
   await limit(req);
   const user = await one('SELECT * FROM users WHERE email=?',email(req.body.email));
-  const stored = user?.password || dummy;
-  const result=safeEqual(await passHash(passwordInput(req.body.password,false),stored.split(':')[0]),stored);
+  const result=await verifyPassword(user,passwordInput(req.body.password,false));
   if (!result || !user || user.disabled) fail(401,'The email or password is incorrect.');
   await authenticate(req,res,user);
 });
-const resetLifetime = 30 * 60 * 1000;
-const resetCooldown = 2 * 60 * 1000;
-app.post('/api/auth/forgot-password',async (req,res) => {
-  await limit(req,'forgot-password');
-  const address = email(req.body.email);
-  if (!validEmail(address)) fail(400,'Enter a valid email address.');
-  if (!resetEmailEnabled) return res.status(503).json({error:'Password reset email is unavailable. Please contact support.'});
-
-  const time = Date.now();
-  const token = randomBytes(32).toString('hex');
-  const issued = await tx(async () => {
-    await run('DELETE FROM password_resets WHERE expires<=?',time);
-    return (await run(`INSERT INTO password_resets (token,user,expires)
-      SELECT ?,id,? FROM users WHERE email=? AND disabled=0 AND NOT EXISTS (
-        SELECT 1 FROM password_resets WHERE user=users.id AND expires>?
-      )`,hash(token),time+resetLifetime,address,time+resetLifetime-resetCooldown)).changes;
-  });
-  res.sendStatus(204);
-  if (issued) void sendPasswordReset(address,token);
-});
-app.post('/api/auth/reset-password',async(req,res) => {
-  await limit(req,'reset-password');
-  const invalid = 'This reset link is invalid or has expired. Request a new link.';
-  const { token } = req.body;
-  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) fail(400,invalid);
-  const password = passwordInput(req.body.password,true);
-  const digest = hash(token);
-  const activeReset = () => one(`SELECT user FROM password_resets JOIN users ON users.id=password_resets.user
-    WHERE token=? AND expires>? AND users.disabled=0`,digest,Date.now());
-  if (!await activeReset()) fail(400,invalid);
-
-  const replacement = await passHash(password);
-  const user = await tx(async () => {
-    const reset = await activeReset();
-    if (!reset) fail(400,invalid);
-    await run('UPDATE users SET password=? WHERE id=?',replacement,reset.user);
-    await run('DELETE FROM password_resets WHERE user=?',reset.user);
-    await run('DELETE FROM sessions WHERE user=?',reset.user);
-    return reset.user;
-  });
-  if (req.user?.id === user) res.clearCookie('mahalaxmi_session',cookieOptions);
-  res.sendStatus(204);
-});
+registerRecovery(app,limit,passwordInput,cookieOptions);
 app.post('/api/auth/logout',async (req,res) => {
   if (req.session) await run('DELETE FROM sessions WHERE id=?',req.session);
   res.clearCookie('mahalaxmi_session',cookieOptions).sendStatus(204);
@@ -169,12 +131,14 @@ app.patch('/api/profile',auth,async (req,res) => {
 app.delete('/api/profile',auth,async(req,res) => {
   if (req.user.role === 'admin') fail(409,'Administrator accounts are managed through the server.');
   const password=passwordInput(req.body.password,false);
-  if (!safeEqual(await passHash(password,req.user.password.split(':')[0]),req.user.password)) fail(401,'Incorrect password.');
+  const verified=await verifyPassword(req.user,password);
+  if (!verified) fail(401,'Incorrect password.');
   await tx(async () =>{
     const current=await one(`SELECT users.id FROM users JOIN sessions ON sessions.user=users.id
       WHERE users.id=? AND users.password=? AND users.disabled=0 AND sessions.id=? AND sessions.expires>?`,req.user.id,req.user.password,req.session,Date.now());
     if (!current) fail(401,'Sign in again before deleting your account.');
     if (await one("SELECT id FROM payments WHERE user=? AND status='pending' AND provider IS NOT NULL AND date>?",current.id,new Date(Date.now()-DAY).toISOString())) fail(409,'An online payment is pending. Try again after it settles.');
+    await removeIdentity(req.user);
     await run('DELETE FROM users WHERE id=?',current.id);
   });
   res.clearCookie('mahalaxmi_session',cookieOptions).sendStatus(204);
@@ -354,8 +318,9 @@ if (dev) {
 }
 app.use((error,_req,res,_next)=>{
   if (res.headersSent) return res.end();
+  if (error.type==='entity.parse.failed') return res.status(400).json({error:'Invalid request body.'});
   if (error.code==='LIMIT_FILE_SIZE') return res.status(413).json({error:error.field==='avatar'?'Choose an image under 1.5 MB.':'Files must be under 32 MB.'});
-  if (!error.status || error.status>=500) console.error(error);
+  if (!error.status || error.status>=500) console.error('Request failed',error.code || error.name);
   res.status(error.status || 500).json({error:error.status && error.status<500 || error.status===502 ? error.message : 'Something went wrong. Please try again.'});
 });
 const port=Number(process.env.PORT || 5173);

@@ -12,7 +12,7 @@ export function IconButton({children,label,onClick,className=''}: {children: Rea
   return <button type="button" className={'icon-button '+className} title={label} aria-label={label} onClick={onClick}>{children}</button>;
 }
 export function Qr({design,size=30}: {design: Design;size?:number}) {
-  return <span className="qr" title={'QR code for design '+design.id}><QRCodeSVG value={window.location.origin+designUrl(design)} size={size} bgColor="#F3FBE6" fgColor="#1B3B1A" level="L" /></span>;
+  return <span className="qr" title={'QR code for design '+design.id}><QRCodeSVG value={window.location.origin+import.meta.env.BASE_URL.slice(0,-1)+designUrl(design)} size={size} bgColor="#F3FBE6" fgColor="#1B3B1A" level="L" /></span>;
 }
 function DesignPurchaseActions({design}:{design:Design}) {
   const {account,cart,setList,pay,notify,refreshAfterDownload}=useShop();

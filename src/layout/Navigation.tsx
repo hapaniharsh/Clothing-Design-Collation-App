@@ -30,7 +30,7 @@ export function Topbar() {
   const current=activeTab(location.pathname);
   const unread=catalog.notifications.filter(item=>!read.includes(item.id)).length;
   const companyLogo=catalog.settings[0]?.logo;
-  const uploadedLogo='/media/m-tanish-logo-transparent.png';
+  const uploadedLogo=import.meta.env.BASE_URL+'media/m-tanish-logo-transparent.png';
   const logo=companyLogo && companyLogo!=='/brand.svg' ? companyLogo : uploadedLogo;
   return <header className="topbar"><div className="topbar-inner">
     <div className="topbar-left">

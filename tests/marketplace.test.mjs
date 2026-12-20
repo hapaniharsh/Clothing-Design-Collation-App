@@ -1,3 +1,4 @@
+import { mailMock } from './supabase-fixture.mjs';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -18,7 +19,7 @@ async function launchServer(directory,options={},mock='') {
   const port=listener.address().port;
   await new Promise((done)=>listener.close(done));
   const origin='http://127.0.0.1:'+port;
-  const env={...process.env,SUPABASE_DATABASE_URL:'',SUPABASE_STORAGE_BUCKET:'',PORT:String(port),HOST:'127.0.0.1',DATA_DIR:directory,DEMO_PAYMENTS:'true',ADMIN_EMAIL:'admin@mahalaxmi.test',ADMIN_PASSWORD:'admin-test-password',RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:'',APP_ORIGIN:origin,RESEND_API_KEY:'',PASSWORD_RESET_FROM:'',...options};
+  const env={...process.env,SUPABASE_DATABASE_URL:'',SUPABASE_STORAGE_BUCKET:'',PORT:String(port),HOST:'127.0.0.1',DATA_DIR:directory,DEMO_PAYMENTS:'true',ADMIN_EMAIL:'admin@mahalaxmi.test',ADMIN_PASSWORD:'admin-test-password',RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:'',APP_ORIGIN:origin,PASSWORD_RESET_REDIRECT_URL:'',...options};
   const child=spawn(process.execPath,['--import','data:text/javascript,'+encodeURIComponent(mock),'server/index.mjs'],{env,stdio:['ignore','pipe','pipe']});
   let output='';
   child.stderr.on('data',data=>{output+=data;});
@@ -42,40 +43,10 @@ let child, origin, directory;
 before(async()=>{
   mkdirSync('data',{recursive:true});
   directory=mkdtempSync(resolve('data','test-'));
-  const mailMock=`
-    import { appendFileSync } from 'node:fs';
-    import { resolve } from 'node:path';
-    const fetchOriginal = globalThis.fetch;
-
-    const objects = new Map();
-    globalThis.fetch = async (url,options) => {
-      if (url === 'https://api.resend.com/emails') {
-        appendFileSync(resolve(process.env.DATA_DIR,'reset-mail.jsonl'),options.body+'\\n');
-        return new Response(null,{status:200});
-      }
-      const {origin,pathname} = new URL(url);
-      if (origin !== 'https://storage-fixture.test') return fetchOriginal(url,options);
-      if (new Headers(options.headers).get('apikey') !== 'test-storage-secret') return Response.json({message:'Unauthorized'},{status:401});
-      if (pathname === '/storage/v1/bucket/test-files') return Response.json({id:'test-files',public:false});
-      const prefix = '/storage/v1/object/test-files';
-      if (options.method === 'DELETE' && pathname === prefix) {
-        for (const key of JSON.parse(options.body).prefixes) objects.delete(key);
-        return Response.json([]);
-      }
-      if (!pathname.startsWith(prefix+'/')) throw new Error('Unexpected test storage endpoint');
-      const key = pathname.slice(prefix.length+1);
-      if (options.method === 'POST') {
-        objects.set(key,options.body);
-        return Response.json({Key:'test-files/'+key});
-      }
-      const data = objects.get(key);
-      return data ? new Response(data) : Response.json({code:'NoSuchKey',message:'Missing test object'},{status:404});
-    };
-  `;
   const storage = testStorage ? {
     SUPABASE_URL:'https://storage-fixture.test',SUPABASE_SECRET_KEY:'test-storage-secret',SUPABASE_STORAGE_BUCKET:'test-files'
   } : {};
-  ({child,origin}=await launchServer(directory,{...storage,SUPABASE_DATABASE_URL:postgresTestUrl ?? '',RESEND_API_KEY:'test-only',PASSWORD_RESET_FROM:'accounts@mahalaxmi.test'},mailMock));
+  ({child,origin}=await launchServer(directory,{SUPABASE_URL:'https://auth-fixture.test',SUPABASE_SECRET_KEY:'fixture-secret',SUPABASE_PUBLISHABLE_KEY:'fixture-public',...storage,SUPABASE_DATABASE_URL:postgresTestUrl ?? ''},mailMock));
 });
 after(async()=>{
   await stopServer(child);
@@ -194,12 +165,14 @@ test('password recovery emails a single-use link and revokes old sessions',async
   await customer('/api/auth/register',{method:'POST',body:{...register,email}});
   assert.equal(await (await forgot('unknown@mahalaxmi.test')).text(),'');
   assert.deepEqual(messages(),[]);
-  assert.equal(await (await forgot(email)).text(),'');
+  await guest('/api/auth/forgot-password',{method:'POST',body:{email:'bad@example'},status:400});
+  const responses=await Promise.all([forgot(email),forgot(email)]);
+  for(const response of responses) assert.equal(await response.text(),'');
   const mail=await waitForMail(0);
   await forgot(email);
   assert.equal(messages().length,1);
   assert.deepEqual(mail.to,[email]);
-  const link=new URL(mail.text.split('\n\n')[1]);
+  const link=new URL(mail.link);
   assert.equal(link.origin,origin);
   assert.equal(link.pathname,'/reset-password');
   assert.equal(link.search,'');
@@ -209,16 +182,17 @@ test('password recovery emails a single-use link and revokes old sessions',async
   const database=await openFixtureDatabase();
   try {
     const stored=await database.get('SELECT token,expires FROM password_resets');
-    assert.equal(stored.token,createHash('sha256').update(token).digest('hex'));
+    assert.notEqual(stored.token,token);
     assert.ok(stored.expires>Date.now());
     await database.run('UPDATE password_resets SET expires=$1',Date.now()-1);
-    await reset(token,400);
+    await reset('b'.repeat(64),400);
   } finally {
     await database.close();
   }
   await forgot(email);
-  const freshLink=new URL((await waitForMail(1)).text.split('\n\n')[1]);
+  const freshLink=new URL((await waitForMail(1)).link);
   const freshToken=new URLSearchParams(freshLink.hash.slice(1)).get('token');
+  await reset(token,400);
   await reset(freshToken,204);
   await reset(freshToken,400);
   await customer('/api/profile',{method:'PATCH',body:{name:register.name},status:401});

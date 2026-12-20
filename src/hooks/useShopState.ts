@@ -124,7 +124,7 @@ export function useShopState() {
     }catch(error){notify(message(error));return false;}
   },[accountId,notify]);
   const share=useCallback(async(design?:Design)=>{
-    const url=window.location.origin+(design?designUrl(design):'/');
+    const url=window.location.origin+import.meta.env.BASE_URL.slice(0,-1)+(design?designUrl(design):'/');
     const title=design ? design.name+' · '+design.id : brandName;
     try{
       if(navigator.share) await navigator.share({title,url});
