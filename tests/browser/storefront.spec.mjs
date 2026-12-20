@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 const pages=['/product-design','/bulk','/categories','/categories/category-1','/design/1706831','/bulk/150091','/cart','/packages','/notifications','/orders','/downloads','/reviews','/favourites','/login','/register','/forgot-password','/reset-password','/privacy','/terms','/contact','/rate','/how-to-use','/telegram','/wallet','/profile','/delete-account','/admin','/payment/success','/payment/failure','/payment/cancelled','/payment/pending'];
 const mainLinks=['Home','Product Design','Favourite Designs'];
 const viewports=[
-  [320,740,2],[360,800,2],[375,812,2],[390,844,2],[425,900,2],[768,1024,3],
+  [320,740,2],[360,800,2],[375,812,2],[390,844,2],[425,900,2],[768,1024,3],[1023,768,3],
   [1024,900,4],[1366,900,4],[1440,1050,4],[1920,1080,4],
 ];
 test.describe('Product Design catalog',()=>{
@@ -576,7 +576,12 @@ for (const [width,height,columns] of viewports) {
     if (width<1024) {
       const nav=page.getByRole('navigation',{name:'Mobile navigation'});
       await expect(page.locator('.home-reviews')).toBeHidden();
-      await expect(page.locator('.editorial-footer')).toBeVisible();
+      await expect(page.locator('.editorial-footer')).toBeHidden();
+      await expect(page.locator('.newsletter')).toBeHidden();
+      await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+      const gap=await page.evaluate(()=>document.querySelector('.bottom-nav').getBoundingClientRect().top-
+        document.querySelector('.editorial-products').getBoundingClientRect().bottom);
+      expect(gap).toBeCloseTo(20,0);
       await expect(page.getByRole('button',{name:'Quick actions'})).toBeVisible();
       await expect(nav).toBeVisible();
       const original=await nav.boundingBox();
@@ -600,6 +605,7 @@ for (const [width,height,columns] of viewports) {
       }
     } else {
       await expect(page.locator('.home-reviews')).toBeVisible();
+      await expect(page.locator('.newsletter')).toBeVisible();
       await expect(page.locator('.editorial-footer')).toBeVisible();
       await expect(page.locator('.footer-about .brand')).toHaveText('M Tanish');
       const nav=page.getByRole('navigation',{name:'Main navigation'});

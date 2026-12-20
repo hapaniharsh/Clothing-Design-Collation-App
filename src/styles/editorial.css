@@ -160,7 +160,7 @@
 .newsletter :focus-visible { outline-color:var(--ink); }
 
 @media (width < 1024px) {
-  .home-shell .home-reviews { display:none; }
+  .home-shell .home-reviews, .editorial-footer { display:none; }
   .home-shell { padding-bottom:calc(92px + env(safe-area-inset-bottom)); }
 }
 
