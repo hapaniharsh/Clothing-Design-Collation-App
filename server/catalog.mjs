@@ -40,8 +40,8 @@ products.push({
   price:200, original:200, image:lotusCover, createdAt:'2026-12-20T00:00:00.000Z',
   description:'Elegant lotus embroidery kurti design featuring intricate floral patterns, decorative neckline embroidery, delicate scattered lotus motifs and a beautifully detailed bottom border in pink and silver.',
   gallery:[
-    {src:'/media/lotus-00001-palazzo.png',alt:'Model wearing the black kurti with palazzo pants'},
-    {src:'/media/lotus-00001-kurti.png',alt:'Complete kurti product preview'}
+    {src:'/media/lotus-00001-kurti.png',alt:'Complete kurti product preview'},
+    {src:'/media/lotus-00001-palazzo.png',alt:'Model wearing the black kurti with palazzo pants'}
   ],
   format:'Pending', file:'', awaitingFile:true
 });

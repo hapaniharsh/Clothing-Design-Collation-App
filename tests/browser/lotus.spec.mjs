@@ -23,9 +23,9 @@ test('Lotus gallery, favourites and wallet purchase with an isolated original fi
   const hero=page.locator('.product-gallery .zoom-target');
   await hero.dispatchEvent('touchstart',{touches:[{identifier:1,clientX:240,clientY:120}]});
   await hero.dispatchEvent('touchend',{changedTouches:[{identifier:1,clientX:50,clientY:124}]});
-  await expect(hero.locator('img')).toHaveAttribute('src',/palazzo.png$/);
-  await page.getByRole('button',{name:'Complete kurti product preview'}).click();
-  await expect(hero.locator('img')).toHaveAttribute('src',/kurti.png$/);
+  await expect(hero.locator('img')).toHaveAttribute('src',/kurti\.png$/);
+  await page.getByRole('button',{name:'Model wearing the black kurti with palazzo pants'}).click();
+  await expect(hero.locator('img')).toHaveAttribute('src',/palazzo\.png$/);
   await hero.click();
   const viewer=page.getByRole('dialog');
   await expect(viewer).toBeVisible();
