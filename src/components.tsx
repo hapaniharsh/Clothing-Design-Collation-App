@@ -19,6 +19,7 @@ function DesignPurchaseActions({design}:{design:Design}) {
   const order=account?.orders.find(order=>order.item===design.id);
   return <div className="product-card-actions">
     {order?.revoked ? <ActionLink className="button outline" to="/contact">Contact support</ActionLink>
+      : design.awaitingFile ? <button type="button" disabled className="button outline">Coming soon</button>
       : order ? <a className="button primary" href={downloadUrl(design.id)} onClick={refreshAfterDownload}>Download Design</a>
       : <>
         {cart.includes(design.id) ? <ActionLink className="button outline" to="/cart">View Cart</ActionLink>
@@ -34,7 +35,7 @@ export function DesignCard({design,showDetails=false,showActions=false,onRemoveF
   const saved=favourites.includes(design.id);
   return <article className="design-card">
     <Link className="card-image" to={designUrl(design)} aria-label={design.name+' '+design.id}>
-      {samples && samples.length ? <span className="collage">{samples.slice(0,4).map(item=><img key={item?.id} src={item?.image} alt={item?.name} loading="lazy" decoding="async"/>)}</span> : <img src={design.image} alt={design.name} loading="lazy" decoding="async"/>}
+      {samples && samples.length ? <span className="collage">{samples.slice(0,4).map(item=><img key={item?.id} src={item?.image} alt={item?.name} loading="lazy" decoding="async"/>)}</span> : <img className={design.gallery?"gallery-cover":undefined} src={design.image} alt={design.name} loading="lazy" decoding="async"/>}
     </Link>
     {!design.items&&<Qr design={design}/>}
     {(showActions||onRemoveFavourite)&&<IconButton label={saved||onRemoveFavourite ? 'Remove '+design.name+' from favourites' : 'Save '+design.name+' to favourites'} className="share-card" onClick={()=>{

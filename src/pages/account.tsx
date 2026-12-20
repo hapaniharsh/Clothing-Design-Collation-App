@@ -31,7 +31,7 @@ const paymentLabels:Record<string,string>={
 };
 function PurchaseFacts({order,details=false}:{order:Order;details?:boolean}) {
   return <dl className="purchase-facts">
-    <div><dt>Design ID</dt><dd>{order.item}</dd></div>
+    <div><dt>Design ID</dt><dd>{order.item==='00001'?'#00001':order.item}</dd></div>
     <div><dt>Order ID</dt><dd>{order.id}</dd></div>
     <div><dt>Purchased (IST)</dt><dd><time dateTime={order.created}>{purchaseTime.format(new Date(order.created))}</time></dd></div>
     <div><dt>Purchase price</dt><dd>{money(order.amount,true)}</dd></div>

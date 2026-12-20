@@ -62,6 +62,9 @@ async function validated(section,input,files,old) {
     if (!image || !file && !old?.demo) fail(400,'Upload a product image and original design file.');
     const price = numeric(input.price,'Selling price'), original = numeric(input.original,'Original price',price);
     Object.assign(record,{name,description,category,image,type:clean(input.type),format,price,original,file,demo:!file,createdAt:old ? old.createdAt : now()});
+    if(old?.gallery) {
+      Object.assign(record,{gallery:old.gallery,colour:old.colour,embroideryColour:old.embroideryColour});
+    }
     if (section==='products') record.preview=files.preview ? '/uploads/'+files.preview[0].filename : old?.preview || image;
     else {
       record.items = Array.isArray(input.items) ? [...new Set(input.items.map(value=>clean(value,48)))].slice(0,100) : [];

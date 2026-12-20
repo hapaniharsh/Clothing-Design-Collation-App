@@ -20,6 +20,7 @@ for(const [section,rows] of Object.entries(seeds)) {
     for(const key of ['image','preview']) {
       if(row[key]?.startsWith('/media/')) row[key]=base+row[key].slice(1);
     }
+    if(row.gallery) row.gallery=row.gallery.map(photo=>({...photo,src:base+photo.src.slice(1)}));
     return row;
   });
 }

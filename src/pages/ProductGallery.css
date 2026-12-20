@@ -1,0 +1,33 @@
+.product-gallery { min-width:0; container-type:inline-size; }
+.product-gallery .detail-photo { width:100%; }
+.product-gallery .zoom-target { display:block; background:#000; touch-action:pan-y pinch-zoom; }
+.category-card > img[src$="lotus-00001-panel.png"], .row-image[src$="lotus-00001-panel.png"],
+.product-gallery .zoom-target img, .card-image > img.gallery-cover, .gallery-strip img {
+  object-fit:contain;
+  background:#000;
+  transform:none;
+}
+.gallery-strip, .gallery-tools, .gallery-controls { display:flex; align-items:center; }
+.gallery-strip { gap:6px; margin-top:10px; flex-wrap:wrap; }
+.gallery-strip > button { width:clamp(41px,12vw,64px); aspect-ratio:4/5; border:2px solid transparent; border-radius:9px; padding:2px; background:none; }
+.gallery-strip > button[aria-pressed=true] { border-color:var(--ink); }
+.gallery-strip img { width:100%; height:100%; border-radius:5px; }
+.gallery-controls { font-size:.875rem; font-weight:800; white-space:nowrap; }
+.gallery-strip .gallery-controls { margin-left:auto; }
+.gallery-controls .icon-button { width:36px; }
+.modal.gallery-viewer { width:100%; height:100dvh; max-width:100%; max-height:100dvh; border-radius:0; }
+.gallery-viewer .modal-inner { height:100%; padding:0; display:grid; grid-template-rows:auto minmax(0,1fr) auto; }
+.gallery-viewer .modal-heading { margin:0; padding:calc(8px + env(safe-area-inset-top)) 16px 8px; }
+.gallery-viewer .modal-heading h2 { font-size:1rem; }
+.gallery-tools { justify-content:center; gap:8px; padding:6px 0 calc(6px + env(safe-area-inset-bottom)); }
+.gallery-pan { min-width:0; overflow:auto; overscroll-behavior:contain; background:#000; }
+.gallery-pan img { display:block; object-fit:contain; max-width:none; max-height:none; }
+
+.design-card:has(.gallery-cover) .card-caption small:first-of-type { white-space:normal; overflow-wrap:anywhere; }
+
+/* Keep the QR in the black margin beside the uncropped artwork. */
+@container (max-width:520px) {
+  .product-gallery .detail-photo .qr { left:1.5%; bottom:2%; padding:3px; }
+  .product-gallery .qr svg { width:clamp(28px,9cqw,46px); height:auto; }
+  .product-gallery .photo-actions { right:1.5%; }
+}

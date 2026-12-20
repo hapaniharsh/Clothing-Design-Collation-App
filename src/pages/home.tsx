@@ -70,7 +70,7 @@ function FeaturedCard({design,metric}:{design:Design;metric?:Metrics[string]}) {
   const order=account?.orders.find(item=>item.item===design.id);
   return <article className="design-card featured-card">
     <div className="featured-photo">
-      <Link className="card-image" to={designUrl(design)} aria-label={design.name+' '+design.id}><img src={design.image} alt={design.name} loading="lazy" decoding="async"/></Link>
+      <Link className="card-image" to={designUrl(design)} aria-label={design.name+' '+design.id}><img className={design.gallery?"gallery-cover":undefined} src={design.image} alt={design.name} loading="lazy" decoding="async"/></Link>
       {(!!metric?.weekly || isNew)&&<span className="featured-badge">{metric?.weekly?'Trending':'New'}</span>}
       <IconButton className="feature-heart" label={(favourite?'Remove favourite for ':'Favourite design ')+design.id} onClick={()=>void setList('favourites',design.id,!favourite)}><Heart size={18} fill={favourite?'currentColor':'none'}/></IconButton>
     </div>
@@ -78,7 +78,7 @@ function FeaturedCard({design,metric}:{design:Design;metric?:Metrics[string]}) {
       <div className="featured-title"><Link to={designUrl(design)}><h3>{design.name}</h3></Link>{metric?.rating!==undefined&&<span aria-label={metric.rating.toFixed(1)+' out of 5'}><Star size={14} fill="currentColor"/>{metric.rating.toFixed(1)}</span>}</div>
       <div className="featured-meta"><span>#{design.id} <b>{design.format}</b></span><div><IconButton label={'QR code for '+design.id} onClick={()=>setQr(true)}><QrCode size={16}/></IconButton><IconButton label={'Share design '+design.id} onClick={()=>void share(design)}><Share2 size={15}/></IconButton></div></div>
       <div className="featured-sale"><div>{design.original>design.price&&<del>{money(design.original)}</del>} <strong>{money(design.price)}</strong></div>
-        {order ? <Link className="button" to="/orders">{order.revoked?'View Order':'Download'}</Link> : <button className="button" type="button" onClick={()=>pay({item:design.id})}>{design.items?'Buy Pack':'Buy Design'}</button>}
+        {design.awaitingFile ? <button type="button" className="button" disabled>Coming soon</button> : order ? <Link className="button" to="/orders">{order.revoked?'View Order':'Download'}</Link> : <button className="button" type="button" onClick={()=>pay({item:design.id})}>{design.items?'Buy Pack':'Buy Design'}</button>}
       </div>
     </div>
     {qr&&<Modal title={'Design #'+design.id} close={()=>setQr(false)}><div className="feature-qr"><Qr design={design} size={176}/><p>Scan to open {design.name}.</p><Link className="editorial-link" to={designUrl(design)}>View design <ArrowUpRight size={16}/></Link></div></Modal>}

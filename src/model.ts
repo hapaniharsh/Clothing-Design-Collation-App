@@ -1,6 +1,7 @@
 export const brandName = 'M Tanish';
 
 export type Design = {
+  gallery?:{src:string;alt:string}[]; colour?:string; embroideryColour?:string; awaitingFile?:boolean;
   id: string; name: string; category: string; image: string; preview?: string; type: string;
   format: string; original: number; price: number; description: string; items?: string[]; demo?: boolean; hasFile?: boolean; createdAt?: string;
 };
@@ -37,7 +38,7 @@ export function searchDesigns(designs: Design[], query: string, categories: Cate
   if (!terms.length) return designs;
   const categoryNames = new Map(categories.map(category=>[category.id,category.name]));
   return designs.filter(design => {
-    const line = [design.id,design.name,design.type,design.format,categoryNames.get(design.category)].join(' ').toLocaleLowerCase();
+    const line = [design.gallery?'#'+design.id:design.id,design.name,design.type,design.format,categoryNames.get(design.category)].join(' ').toLocaleLowerCase();
     return terms.every(term=>line.includes(term));
   });
 }

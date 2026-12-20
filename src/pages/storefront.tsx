@@ -1,3 +1,4 @@
+import { ProductGallery } from './ProductGallery';
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { ArrowDown, ArrowDownUp, ArrowRight, CalendarDays, Copy, Download, Flame, Grid2X2, Heart, Layers3, Maximize2, PackagePlus, Plus, Search, Share2, ShoppingBag, Sparkles, X } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -197,32 +198,37 @@ export function Details({bulk=false}:{bulk?:boolean}) {
   const items=design.items?.flatMap(item=>catalog.products.find(product=>product.id===item)||[])||[];
   const copy=async()=>{
     try {
-      await navigator.clipboard.writeText([design.name,'Design No. '+design.id,'Design Type '+design.type,'Design Format '+design.format,'Selling Price '+money(design.price),company?.phone?'Contact '+company.phone:''].filter(Boolean).join('\n'));
+      await navigator.clipboard.writeText([design.name,'Design No. '+(design.gallery?'#':'')+design.id,'Design Type '+design.type,'Design Format '+design.format,'Selling Price '+money(design.price),company?.phone?'Contact '+company.phone:''].filter(Boolean).join('\n'));
       notify('Design details copied.');
     } catch(error){notify(message(error));}
   };
+  const actions=(
+      <div className="photo-actions">
+        <IconButton label="Share design" onClick={()=>void share(design)}><Share2 size={20}/></IconButton>
+        <IconButton label={isFavourite?'Remove favourite':'Add favourite'} onClick={()=>void setList('favourites',design.id,!isFavourite)}><Heart size={20} fill={isFavourite?'currentColor':'none'}/></IconButton>
+        {order&&!order.revoked ? <a className="icon-button" title="Download design" aria-label="Download design" href={downloadUrl(design.id)} onClick={refreshAfterDownload}><Download size={20}/></a> : <IconButton label="Download design" onClick={()=>notify(design.awaitingFile?'The original stitch file is coming soon.':order?.revoked?'Download access has been suspended. Contact support.':'Purchase or redeem this design to unlock the download.')}><Download size={20}/></IconButton>}
+      </div>
+  );
   return <><BackLink to={bulk?'/bulk':'/'}/><div className="detail-layout">
-    <div className="detail-photo">
+    {design.gallery?.length ? <ProductGallery key={design.id} design={design}><Qr design={design} size={49}/>{actions}</ProductGallery> : <div className="detail-photo">
       <button type="button" className="zoom-target" aria-label="Zoom product image" onClick={()=>setZoom(design.image)}>
         {bulk&&items.length ? <span className="collage">{items.slice(0,4).map(item=><img key={item.id} src={item.image} alt={item.name}/>)}</span> : <img src={design.image} alt={design.name}/>}
         <span className="watermark">{design.id}</span><span className="zoom-icon"><Maximize2 size={18}/></span>
       </button>
       <Qr design={design} size={49}/>
       {design.preview&&<button type="button" className="pattern-preview" onClick={()=>setZoom(design.preview)} aria-label="Zoom stitch preview"><img src={design.preview} alt="Stitch preview"/></button>}
-      <div className="photo-actions">
-        <IconButton label="Share design" onClick={()=>void share(design)}><Share2 size={20}/></IconButton>
-        <IconButton label={isFavourite?'Remove favourite':'Add favourite'} onClick={()=>void setList('favourites',design.id,!isFavourite)}><Heart size={20} fill={isFavourite?'currentColor':'none'}/></IconButton>
-        {order&&!order.revoked ? <a className="icon-button" title="Download design" aria-label="Download design" href={downloadUrl(design.id)} onClick={refreshAfterDownload}><Download size={20}/></a> : <IconButton label="Download design" onClick={()=>notify(order?.revoked?'Download access has been suspended. Contact support.':'Purchase or redeem this design to unlock the download.')}><Download size={20}/></IconButton>}
-      </div>
-    </div>
+      {actions}
+    </div>}
     <section className="detail-info">
       <div className="detail-heading"><span className="pill">Design #{design.id}</span><h1>{design.name}</h1><div className="price-large"><strong>{money(design.price)}</strong>{design.original>design.price&&<del>{money(design.original)}</del>}</div></div>
       <div className="specs"><div className="specs-heading"><h2>Design details</h2><button type="button" className="text-link" onClick={()=>void copy()}><Copy size={17}/> Copy details</button></div><p>{design.description}</p><dl>
-        <div><dt>Design Type</dt><dd>{design.type||'Machine embroidery'}</dd></div><div><dt>Design Number</dt><dd>{design.id}</dd></div><div><dt>Design Format</dt><dd>{design.format}</dd></div>
+        <div><dt>Design Type</dt><dd>{design.type||'Machine embroidery'}</dd></div><div><dt>Design Number</dt><dd>{design.gallery?'#':''}{design.id}</dd></div><div><dt>Design Format</dt><dd>{design.format}</dd></div>
+        {design.colour&&<div><dt>Colour</dt><dd>{design.colour}</dd></div>}
+        {design.embroideryColour&&<div><dt>Embroidery colour</dt><dd>{design.embroideryColour}</dd></div>}
         <div><dt>Contact Number</dt><dd>{company?.phone ? <a href={'tel:'+company.phone}>{company.phone}</a> : <Link to="/contact">Contact support</Link>}</dd></div>
       </dl>{design.demo&&<p className="subtle">Demonstration listing. Downloads contain a sample DST stitch file in a ZIP archive.</p>}</div>
       <div className="detail-actions">
-        {order?.revoked ? <ActionLink to="/contact">Contact support</ActionLink> : order ? <a className="button primary" href={downloadUrl(design.id)} onClick={refreshAfterDownload}><Download size={20}/> {order.downloaded?'Download Again':'Download'}</a> : <>
+        {design.awaitingFile ? <button type="button" className="button primary" disabled>Stitch file coming soon</button> : order?.revoked ? <ActionLink to="/contact">Contact support</ActionLink> : order ? <a className="button primary" href={downloadUrl(design.id)} onClick={refreshAfterDownload}><Download size={20}/> {order.downloaded?'Download Again':'Download'}</a> : <>
           <button type="button" className="button outline bag-action" aria-label={inCart?'View cart':'Add to cart'} onClick={()=>{if(inCart) navigate('/cart');else void setList('cart',design.id,true).then(done=>{if(done) notify('Added to your cart.');});}}><ShoppingBag size={22}/>{inCart&&<span>✓</span>}</button>
           <button type="button" className="button primary" onClick={()=>pay({item:design.id})}>{bulk?'Buy Pack':'Buy Design'} <span>{money(design.price)}</span></button>
         </>}

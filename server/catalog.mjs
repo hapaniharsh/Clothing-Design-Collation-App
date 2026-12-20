@@ -31,3 +31,17 @@ export const notifications = [
   {id:'welcome',title:'Welcome to M Tanish',description:'Learn how to purchase, redeem, and download designs.',date:'2026-12-06',link:'/how-to-use'}
 ];
 export const settings = [{id:'company',logo:'',phone:'',email:'',telegram:'',whatsapp:''}];
+
+const lotusCover='/media/lotus-00001-panel.png';
+categories.push({id:'kurti-embroidery-design',name:'Kurti Embroidery Design',image:lotusCover});
+products.push({
+  id:'00001', name:'Lotus Embroidery Kurti', category:'kurti-embroidery-design',
+  type:'Kurti Embroidery Design', colour:'Black', embroideryColour:'Pink and Silver',
+  price:200, original:200, image:lotusCover, createdAt:'2026-12-20T00:00:00.000Z',
+  description:'Elegant lotus embroidery kurti design featuring intricate floral patterns, decorative neckline embroidery, delicate scattered lotus motifs and a beautifully detailed bottom border in pink and silver.',
+  gallery:[
+    {src:'/media/lotus-00001-palazzo.png',alt:'Model wearing the black kurti with palazzo pants'},
+    {src:'/media/lotus-00001-kurti.png',alt:'Complete kurti product preview'}
+  ],
+  format:'Pending', file:'', awaitingFile:true
+});

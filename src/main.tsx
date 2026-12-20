@@ -64,7 +64,7 @@ if(base!=='/' && location.pathname!==base && location.pathname.endsWith('/')) {
 }
 if (base==='/' && navigation?.type==='reload') {
   window.history.scrollRestoration='manual';
-  if(!/^\/(login|register|forgot-password|reset-password|payment\/pending)\/?$/i.test(window.location.pathname)) window.history.replaceState(window.history.state,'','/');
+  if(!/^\/(login|register|forgot-password|reset-password|design\/00001|payment\/pending)\/?$/i.test(window.location.pathname)) window.history.replaceState(window.history.state,'','/');
 }
 
 createRoot(document.getElementById('root')!).render(<BrowserRouter basename={base}><App/></BrowserRouter>);
