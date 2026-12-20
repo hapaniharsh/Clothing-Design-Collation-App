@@ -18,6 +18,14 @@ try {
     });
     const response=await page.goto(root);
     assert.equal(response.status(),200);
+    assert.equal(await page.title(),'M Tanish');
+    const assets=await page.locator('link[rel="icon"],link[rel="apple-touch-icon"],link[rel="manifest"]').evaluateAll(links=>links.map(link=>link.href));
+    assert.ok(assets.includes(root+'manifest.json?v=6'));
+    for(const url of assets) {
+      assert.ok(url.startsWith(root));
+      assert.equal((await page.request.get(url)).status(),200);
+    }
+    await page.locator('#launch-screen').waitFor({state:'detached'});
     await page.locator('a[href="'+base+'design/1706831"]').first().waitFor({state:'attached',timeout:12000});
     await page.evaluate(()=>navigator.serviceWorker.ready.then(reg=>reg.scope)).then(scope=>assert.equal(scope,root));
     for(const route of ['product-design','design/1706831','login','forgot-password','reset-password']) {

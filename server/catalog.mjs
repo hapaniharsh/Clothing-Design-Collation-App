@@ -30,4 +30,4 @@ export const notifications = [
   {id:'offer',title:'Explore our design packages',description:'Save on your next collection with design credits.',date:'2026-12-08',link:'/packages'},
   {id:'welcome',title:'Welcome to M Tanish',description:'Learn how to purchase, redeem, and download designs.',date:'2026-12-06',link:'/how-to-use'}
 ];
-export const settings = [{id:'company',logo:'/brand.svg',phone:'',email:'',telegram:'',whatsapp:''}];
+export const settings = [{id:'company',logo:'',phone:'',email:'',telegram:'',whatsapp:''}];

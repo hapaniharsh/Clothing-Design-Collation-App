@@ -77,7 +77,7 @@ async function validated(section,input,files,old) {
   if (section==='notifications') Object.assign(record,{title,description,date:old?.date||now(),link:link(input.link)});
   if (section==='settings') {
     if (record.id!=='company') fail(400,'Use the company settings record.');
-    Object.assign(record,{logo:files.image ? image : old?.logo || '/brand.svg',phone:clean(input.phone,30),email:clean(input.email,254),telegram:link(input.telegram),whatsapp:link(input.whatsapp)});
+    Object.assign(record,{logo:files.image ? image : old?.logo || '',phone:clean(input.phone,30),email:clean(input.email,254),telegram:link(input.telegram),whatsapp:link(input.whatsapp)});
     Object.assign(record,{address:clean(input.address,450),instagram:link(input.instagram),facebook:link(input.facebook),youtube:link(input.youtube)});
   }
   return record;

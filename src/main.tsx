@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, useLocation } from 'react-router-dom';
 import { ShopContext } from './context';
@@ -13,6 +14,17 @@ import './styles/editorial.css';
 function App() {
   const location=useLocation();
   const {shop,drawer,setDrawer,logout,checkout,setCheckout,toast}=useShopState();
+  useEffect(()=>{
+    const screen=document.getElementById('launch-screen');
+    if(!screen || shop.loading) return;
+    const motion=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const delay=motion && screen.offsetWidth ? Math.max(0,850-performance.now()) : 0;
+    const timer=window.setTimeout(()=>{
+      screen.classList.add('ready');
+      window.setTimeout(()=>screen.remove(),motion?260:0);
+    },delay);
+    return ()=>window.clearTimeout(timer);
+  },[shop.loading]);
   const secondary=/^\/(admin|cart|login|register|forgot-password|reset-password|payment)(\/|$)/.test(location.pathname)||isDetail(location.pathname);
   return <ShopContext.Provider value={shop}>
     <Topbar/>

@@ -1,8 +1,9 @@
 const base=new URL(self.registration.scope).pathname;
 const prefix=base==='/'?'m-tanish-shell-':'m-tanish:'+base+':';
-const CACHE = prefix+'v5';
+const CACHE = prefix+'v6';
 const OFFLINE = base+'offline.html';
-const CORE = ['offline.html','offline.css','brand.svg','icon-192.png','icon-512.png'].map(path=>base+path);
+const CORE = ['offline.html','offline.css','manifest.json?v=6','favicon.ico?v=6','icons/m-16.png','icons/m-32.png','icons/m-48.png',
+  'apple-touch-icon.png','icon-192.png?v=6','icon-512.png?v=6','icons/m-maskable.png','media/m-tanish-logo.png?v=6'].map(path=>base+path);
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)).then(()=>self.skipWaiting()));
@@ -19,7 +20,7 @@ self.addEventListener('fetch', event => {
     return;
   }
   const versioned = url.pathname.startsWith(base+'assets/');
-  if (versioned || CORE.includes(url.pathname) || url.pathname.startsWith(base+'media/')) {
+  if (versioned || CORE.includes(url.pathname+url.search) || url.pathname.startsWith(base+'media/')) {
     event.respondWith(caches.open(CACHE).then(async cache => {
       if (versioned) {
         const cached = await cache.match(request);
