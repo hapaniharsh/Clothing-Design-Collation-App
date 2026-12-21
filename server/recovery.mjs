@@ -1,3 +1,4 @@
+import {withRecovery} from './recovery-session.mjs';
 import { createClient } from '@supabase/supabase-js';
 import { randomBytes } from 'node:crypto';
 import { appOrigin } from './config.mjs';
@@ -9,7 +10,8 @@ const {SUPABASE_URL:url,SUPABASE_PUBLISHABLE_KEY:publishable,SUPABASE_SECRET_KEY
 const localOrigin=!appOrigin && !process.env.RENDER && process.env.NODE_ENV!=='production'
   ? 'http://127.0.0.1:'+(process.env.PORT||5173) : undefined;
 const origin=appOrigin||localOrigin;
-const redirectTo=process.env.PASSWORD_RESET_REDIRECT_URL || (origin && origin+'/reset-password');
+const redirectTo=process.env.RENDER_EXTERNAL_URL==='https://mtanish-marketplace.onrender.com'
+  ? 'https://mtanish-marketplace.onrender.com/reset-password' : process.env.PASSWORD_RESET_REDIRECT_URL || (origin && origin+'/reset-password');
 if(redirectTo) {
   const target=new URL(redirectTo);
   const loopback=['localhost','127.0.0.1','[::1]'].includes(target.hostname);
@@ -75,18 +77,13 @@ async function requestLink(address) {
   }
 }
 
-async function changePassword(token,password) {
-  if(typeof token!=='string'||!/^[a-f0-9]{32,128}$/i.test(token)) fail(400,invalid);
+async function changePassword(body,password) {
   const supabase=client();
-  let identity;
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
-    if(event==='PASSWORD_RECOVERY') identity=session?.user;
-  });
-  try {
-    const {error}=await supabase.auth.verifyOtp({type:'recovery',token_hash:token});
-    if(error?.status===429) fail(429,'Please wait before trying again.');
-    if(error?.status>=500) fail(502,unavailable);
-    if(error || !identity?.email) fail(400,invalid);
+  await withRecovery(supabase.auth,body,error=>{
+    if(error.status===429) fail(429,'Please wait before trying again.');
+    if(!error.status||error.status>=500) fail(502,unavailable);
+    fail(400,invalid);
+  },async identity=>{
     const user=await one('SELECT * FROM users WHERE email=? AND disabled=0',email(identity.email));
     if(!user || identity.app_metadata?.marketplace_id!==user.id ||
       (user.password.startsWith('supabase:') && user.password.split(':')[1]!==identity.id)) fail(400,invalid);
@@ -106,10 +103,7 @@ async function changePassword(token,password) {
       await run('DELETE FROM sessions WHERE user=?',user.id);
       await run('DELETE FROM password_resets WHERE user=?',user.id);
     });
-  } finally {
-    subscription.unsubscribe();
-    if(identity) await supabase.auth.signOut({scope:'local'}).catch(()=>{});
-  }
+  });
 }
 
 export function registerRecovery(app,limit,passwordInput,cookieOptions) {
@@ -122,7 +116,7 @@ export function registerRecovery(app,limit,passwordInput,cookieOptions) {
   });
   app.post('/api/auth/reset-password',async(req,res)=>{
     await limit(req,'reset-password');
-    await changePassword(req.body.token,passwordInput(req.body.password,true));
+    await changePassword(req.body,passwordInput(req.body.password,true));
     if(req.session) await run('DELETE FROM sessions WHERE id=?',req.session);
     res.clearCookie('mahalaxmi_session',cookieOptions).sendStatus(204);
   });

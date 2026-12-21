@@ -1,3 +1,4 @@
+import {routeRecovery} from './recovery';
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, useLocation } from 'react-router-dom';
@@ -50,17 +51,8 @@ if(base!=='/' && server) {
 } else {
   mountStorefront();
 }
-// Supabase can fall back to the Site URL if the requested redirect is missing.
-function routeRecovery() {
-  const fragment=new URLSearchParams(window.location.hash.slice(1));
-  if(fragment.has('token') || fragment.get('type')==='recovery' || fragment.get('error_code')==='otp_expired') {
-    const token=fragment.get('token');
-    const recoveryHash=token && /^[a-f0-9]{32,128}$/i.test(token) ? '#token='+token : '';
-    window.history.replaceState(window.history.state,'',base+'reset-password'+recoveryHash);
-  }
-}
 function mountStorefront() {
-  routeRecovery();
+  routeRecovery(base);
 
   const navigation=performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
   // Pages serves generated directory indexes with a trailing slash.

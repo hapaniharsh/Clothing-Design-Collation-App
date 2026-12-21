@@ -21,16 +21,15 @@ Use **Company settings** to update the storefront’s support details and social
 
 The Express app serves the reset form and the session API on the same origin. Configure the server with `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `APP_ORIGIN` (the public HTTPS origin, without a path). Render can supply `RENDER_EXTERNAL_URL` instead. Keep the secret key on the server. Locally the default callback is `http://127.0.0.1:5173/reset-password` with the port taken from PORT.
 
-1. In Supabase Authentication ? URL Configuration, set Site URL to the deployed marketplace origin. Add its exact `/reset-password` URL to Redirect URLs. For local testing, add the exact loopback URL with your port to your test project.
-2. Under Authentication ? Email Templates ? Reset Password, use this link. The default confirmation link creates a browser session that this server-managed flow does not use.
+1. In Supabase Authentication ? URL Configuration set Site URL to https://mtanish-marketplace.onrender.com and add https://mtanish-marketplace.onrender.com/reset-password to Redirect URLs. Remove obsolete mtanish.in entries and preserve other valid callbacks.
+2. In Email Templates ? Reset Password use the following link and remove obsolete hardcoded domains.
 
    ```html
-   <a href="{{ .RedirectTo }}#token={{ .TokenHash }}">Reset password</a>
+   <a href="{{ .ConfirmationURL }}">Reset Password</a>
    ```
 
-3. Enable email authentication and configure production SMTP with link tracking disabled. Supabase controls link expiry. Restart the app after changing environment variables.
-4. Once the full app is live, set the GitHub Actions repository variable `APP_ORIGIN` to its HTTPS origin and run the Pages workflow again. Verify `https://hapaniharsh.github.io/Clothing-Design-Collation-App/reset-password/` opens the marketplace reset screen. Add this URL including the trailing slash to Redirect URLs and set the server?s `PASSWORD_RESET_REDIRECT_URL` to it. Leave this override unset until the callback works.
-5. Use a test marketplace account to request an email. Open the email in a private browser, set a different password and sign in. Verify that the previous password, old sessions and reused link fail. Avoid logging email links, request bodies or cookies.
+3. Enable email authentication and disable SMTP link tracking. Render sends the direct reset URL. Older token-hash messages remain supported.
+4. Request a fresh email for a controlled account. Open in a private browser, change the password and sign in. Verify that the old password, previous sessions and reused link fail. Never log email links, request bodies or cookies.
 
 The server provisions a Supabase identity for legacy accounts on first request. The existing login keeps working until a verified recovery succeeds. The server requires the identity's app_metadata.marketplace_id to match the marketplace user ID. If an existing Supabase identity conflicts, verify ownership and reconcile it administratively before retrying. Use a separate Supabase project for development.
 

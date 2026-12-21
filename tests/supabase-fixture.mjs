@@ -2,7 +2,7 @@ export const mailMock=`
     import { appendFileSync } from 'node:fs';
     import { resolve } from 'node:path';
     import {randomBytes} from 'node:crypto';
-    let identity,otp,updated;
+    let identity,otp,updated,access;
     const fetchOriginal = globalThis.fetch;
 
     const objects = new Map();
@@ -19,7 +19,13 @@ export const mailMock=`
         }
         if(pathname==='/auth/v1/recover') {
           otp=randomBytes(32).toString('hex');
-          const link=searchParams.get('redirect_to')+'#token='+otp;
+          let link=searchParams.get('redirect_to')+'#token='+otp;
+          if(body.email==='browser-recovery@example.com'){
+            const claims={session_id:otp,sub:identity.id,amr:[{method:'otp'}],exp:Math.floor(Date.now()/1000)+3600};
+            access='eyJhbGciOiJIUzI1NiJ9.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.YWJj';
+            link=searchParams.get('redirect_to')+'#access_token='+access+'&refresh_token=test-refresh&token_type=bearer&type=recovery';
+            otp=null;
+          }
           appendFileSync(resolve(process.env.DATA_DIR,'reset-mail.jsonl'),JSON.stringify({link,to:[body.email]})+'\\n');
           return Response.json({});
         }
@@ -28,12 +34,20 @@ export const mailMock=`
           otp=null;
           return session();
         }
+        if(access&&new Headers(options.headers).get('authorization')==='Bearer '+access){
+          if(pathname==='/auth/v1/logout')access=null;
+          if(pathname==='/auth/v1/user'){
+            if(options.method==='PUT')updated=body.password;
+            return Response.json(identity);
+          }
+        }
         if(pathname==='/auth/v1/user' && options.method==='PUT' && new Headers(options.headers).get('authorization')==='Bearer test-access') {
           updated=body.password;
           return Response.json(identity);
         }
         if(pathname==='/auth/v1/token') return body.password===updated?session():reject('invalid_credentials');
         if(pathname==='/auth/v1/logout'||pathname==='/auth/v1/admin/users/3f3f12af-84ac-45f4-ac0f-4f98ce167a16') return Response.json({});
+        if(pathname==='/auth/v1/user')return reject('invalid_credentials');
         throw new Error('Unexpected auth request');
       }
       const {origin,pathname} = new URL(url);

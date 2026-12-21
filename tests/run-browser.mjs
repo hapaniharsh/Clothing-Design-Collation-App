@@ -21,7 +21,7 @@ const env={
   PORT:String(port),HOST:'127.0.0.1',DATA_DIR:directory,DEMO_PAYMENTS:'true',
   ADMIN_EMAIL:'browser-admin@mahalaxmi.test',ADMIN_PASSWORD:'browser-admin-test-password',
   APP_ORIGIN:'http://127.0.0.1:'+port,COOKIE_SECURE:'false',TRUST_PROXY:'',
-  RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:'',PASSWORD_RESET_REDIRECT_URL:'https://hapaniharsh.github.io/Clothing-Design-Collation-App/reset-password/'
+  RAZORPAY_KEY_ID:'',RAZORPAY_KEY_SECRET:'',RAZORPAY_WEBHOOK_SECRET:'',PASSWORD_RESET_REDIRECT_URL:'https://mtanish-marketplace.onrender.com/reset-password'
 };
 const server=spawn(executable,['--import','data:text/javascript,'+encodeURIComponent(mailMock),'server/index.mjs'],{env,stdio:['ignore','pipe','inherit']});
 try {

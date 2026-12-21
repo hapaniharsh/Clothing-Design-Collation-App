@@ -1,4 +1,4 @@
-import { callbackPage } from '../../server/build-pages-callback.mjs';
+import {devices,webkit} from '@playwright/test';
 import { readFileSync as readMail } from 'node:fs';
 import { test, expect } from '@playwright/test';
 
@@ -470,8 +470,13 @@ test('expired recovery at the site URL stays on reset and clears the fragment',a
   await expect(page).toHaveURL('/login');
 });
 
-test('forgot password is reachable from sign in',async({page})=>{
+test('forgot password is reachable from sign in',async({browser,baseURL})=>{
   test.skip(!process.env.TEST_MAIL_FILE,'Requires isolated test mailbox');
+  const device=process.env.RECOVERY_DEVICE||'Pixel 7';
+  const engine=device==='iPhone 13'?await webkit.launch({executablePath:webkit.executablePath()}):browser;
+  const context=await engine.newContext({...devices[device],baseURL});
+  try {
+  const page=await context.newPage();
   const email='browser-recovery@example.com';
   const signup=await page.request.post('/api/auth/register',{data:{name:'Recovery',email,password:'original-password'}});
   expect(signup.ok()).toBeTruthy();
@@ -489,11 +494,13 @@ test('forgot password is reachable from sign in',async({page})=>{
   await expect(page.getByText('If an account exists for that email',{exact:false})).toBeVisible();
   await expect(page.getByRole('button',{name:/Resend in/})).toBeDisabled();
   const {link}=JSON.parse(readMail(process.env.TEST_MAIL_FILE,'utf8').trim());
-  const callback='https://hapaniharsh.github.io/Clothing-Design-Collation-App/reset-password/';
+  const callback='https://mtanish-marketplace.onrender.com/reset-password';
   expect(link.split('#')[0]).toBe(callback);
-  const body=callbackPage(new URL(page.url()).origin);
-  await page.route(callback,route=>route.fulfill({contentType:'text/html',body}));
-  await page.goto(link);
+  expect(link).toContain('type=recovery');
+  const local=link.replace(callback,new URL(page.url()).origin+'/reset-password');
+  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+  await page.goto(local);
+  expect(await page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
   await expect(page).toHaveURL('/reset-password');
   await page.getByRole('button',{name:'Show new password'}).click();
   await expect(page.getByLabel('New password',{exact:true})).toHaveAttribute('type','text');
@@ -512,13 +519,17 @@ test('forgot password is reachable from sign in',async({page})=>{
   await page.getByLabel('Password',{exact:true}).fill('replacement-password');
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await expect(page).toHaveURL('/');
-  await page.goto(link);
+  await page.goto(local);
   await page.getByLabel('New password',{exact:true}).fill('another-password');
   await page.getByLabel('Confirm new password',{exact:true}).fill('another-password');
   await page.getByRole('button',{name:'Update password'}).click();
   await expect(page.getByRole('alert')).toContainText('already used');
   await page.getByRole('link',{name:'Resend reset link'}).click();
   await expect(page).toHaveURL('/forgot-password');
+  } finally {
+    await context.close();
+    if(engine!==browser)await engine.close();
+  }
 });
 for (const [width,height,columns] of viewports) {
   const name=String(width);

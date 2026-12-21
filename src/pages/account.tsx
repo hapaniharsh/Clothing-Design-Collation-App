@@ -1,3 +1,4 @@
+import {takeRecovery} from '../recovery';
 import { useEffect, useLayoutEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Eye, EyeOff, CalendarDays, CircleCheck, CircleX, Download, ExternalLink, Gift, Heart, Layers3, Mail, Phone, Send, ShieldCheck, ShoppingBag, Trash2 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -165,12 +166,12 @@ export function PasswordRecovery({reset=false}:{reset?:boolean}) {
   const [params]=useSearchParams();
   const {refresh,notify}=useShop();
   const navigate=useNavigate();
-  const [token]=useState(()=>reset?new URLSearchParams(window.location.hash.slice(1)).get('token'):'');
+  const [credentials]=useState(()=>reset?takeRecovery():undefined);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [sent,setSent]=useState(false);
   const [seconds,setSeconds]=useState(0);
-  const [invalid,setInvalid]=useState(reset&&!/^[a-f0-9]{32,128}$/i.test(token||''));
+  const [invalid,setInvalid]=useState(reset&&!credentials);
   const next=params.get('next');
   const login=next ? '/login?next='+encodeURIComponent(next) : '/login';
   useLayoutEffect(()=>{
@@ -195,7 +196,7 @@ export function PasswordRecovery({reset=false}:{reset?:boolean}) {
     setBusy(true);
     try {
       if(reset) {
-        await api('/auth/reset-password','POST',{token,password});
+        await api('/auth/reset-password','POST',{...credentials,password});
         await refresh(true).catch(()=>undefined);
         navigate('/login',{replace:true});
         notify('Your password was updated. Sign in with your new password.');

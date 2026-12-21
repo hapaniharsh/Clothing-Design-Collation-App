@@ -10,6 +10,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+      - key: PASSWORD_RESET_REDIRECT_URL
+        value: https://mtanish-marketplace.onrender.com/reset-password
       - key: HOST
         value: "0.0.0.0"
       - key: DEMO_PAYMENTS
