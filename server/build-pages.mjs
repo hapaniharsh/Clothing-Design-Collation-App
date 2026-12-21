@@ -25,12 +25,13 @@ const write=(file,data)=>writeFileSync(outDir+'/'+file,data);
 if(origin) write('sw.js',read('sw.js')+`
 self.addEventListener('activate',event=>{
   event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(windows=>
-    Promise.all(windows.map(client=>{
+    windows.forEach(client=>{
       const url=new URL(client.url);
       if(url.origin!==self.location.origin || !url.pathname.startsWith(base)) return;
       if(!['login','login/','register','register/'].includes(url.pathname.slice(base.length))) return;
-      return client.navigate(client.url).catch(()=>undefined);
-    }))
+      // The navigation fetch waits for activation. Never make activation wait for it.
+      void client.navigate(client.url).catch(()=>undefined);
+    })
   ));
 });
 `);

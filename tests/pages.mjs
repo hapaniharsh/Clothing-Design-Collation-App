@@ -4,7 +4,15 @@ import { once } from 'node:events';
 import { chromium } from '@playwright/test';
 
 const base='/Clothing-Design-Collation-App/';
-const server=process.env.PAGES_URL ? null : express().use(base,express.static('dist-pages')).listen(0,'127.0.0.1');
+let legacy=false;
+const server=process.env.PAGES_URL ? null : express()
+  .get(base+'sw.js',(_req,res,next)=>legacy
+    ? res.type('application/javascript').send('self.addEventListener("activate",event=>event.waitUntil(self.clients.claim()));')
+    : next())
+  .get(base+'login/',(_req,res,next)=>legacy
+    ? res.send('<input type="password" disabled><script>navigator.serviceWorker.register("../sw.js",{updateViaCache:"none"})</script>')
+    : next())
+  .use(base,express.static('dist-pages')).listen(0,'127.0.0.1');
 if(server) await once(server,'listening');
 const root=process.env.PAGES_URL || 'http://127.0.0.1:'+server.address().port+base;
 const browser=await chromium.launch({executablePath:process.env.TEST_CHROME||undefined});
@@ -15,6 +23,16 @@ try {
       const host=new URL(process.env.APP_ORIGIN).origin;
       // Inspect the handoff without sending test tokens or requests to production.
       await page.route(host+'/**',route=>route.fulfill({contentType:'text/html',body:'Hosted app'}));
+      if(server && width===375) {
+        legacy=true;
+        await page.goto(root+'login/');
+        await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+        assert.ok(await page.locator('input[type=password]').isDisabled());
+        legacy=false;
+        await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
+        await page.waitForURL(host+'/login',{timeout:15000});
+        console.log('Already-open Pages sign-in upgraded successfully');
+      }
       for(const [path,target] of [
         ['login/?next=%2Forders','login?next=%2Forders'],
         ['forgot-password/','forgot-password'],
