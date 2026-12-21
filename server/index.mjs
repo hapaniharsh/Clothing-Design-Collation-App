@@ -52,6 +52,17 @@ app.get('/healthz',async (_req,res)=>{
   await one('SELECT 1');
   res.sendStatus(200);
 });
+// A static SPA fallback can also return HTTP 200. Pages verifies this response
+// before handing off account requests and recovery links to this origin.
+app.get('/api/auth/readiness',async (_req,res)=>{
+  res.set('Cache-Control','no-store');
+  const {SUPABASE_DATABASE_URL,SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,SUPABASE_SECRET_KEY}=process.env;
+  if(!secure || !appOrigin?.startsWith('https://') || !SUPABASE_DATABASE_URL ||
+    !SUPABASE_URL?.startsWith('https://') || !SUPABASE_PUBLISHABLE_KEY || !SUPABASE_SECRET_KEY)
+    return res.sendStatus(503);
+  await one('SELECT 1 FROM users JOIN sessions ON sessions.user=users.id LIMIT 1');
+  res.json({marketplaceOrigin:appOrigin});
+});
 app.use('/api',express.json({limit:'100kb'}));
 app.use('/api',async (req,res,next) => {
   res.set('Cache-Control','no-store');

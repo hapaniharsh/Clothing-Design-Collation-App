@@ -1,6 +1,7 @@
 services:
   - type: web
     name: mtanish-preview
+    branch: supabase-render-preview
     runtime: node
     plan: free
     buildCommand: npm ci --include=dev && npm run build

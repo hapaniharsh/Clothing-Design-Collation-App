@@ -125,7 +125,9 @@ export function AuthPage({register=false}:{register?:boolean}) {
   const next=params.get('next')||'/';
   const redirect=/^\/(?![/\\])[^\\\x00-\x20\x7f]*$/.test(next) ? next : '/';
   const submit=async(event:FormEvent<HTMLFormElement>)=>{
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault();
+    if(staticStorefront || busy) return;
+    setBusy(true); setError('');
     try {
       await api('/auth/'+(register?'register':'login'),'POST',Object.fromEntries(new FormData(event.currentTarget)));
       await refresh(true); notify(register?'Your account is ready.':'Signed in.'); navigate(redirect,{replace:true});
@@ -134,10 +136,10 @@ export function AuthPage({register=false}:{register?:boolean}) {
   };
   return <section className="panel auth-panel"><Brand compact/><PageTitle title={register?'Create your account':'Welcome back'} description={register?'Register to purchase and download designs.':'Sign in with your email and password.'}/>
     {staticStorefront&&<p role="status">{offlineMessage}</p>}
-    <form className="form-stack" onSubmit={submit}>
+    <form className="form-stack" method="post" onSubmit={submit}>
       {register&&<><label>Full name<input name="name" disabled={staticStorefront} maxLength={80} required autoComplete="name"/></label><label>Mobile number <span className="subtle">(optional)</span><input name="phone" disabled={staticStorefront} type="tel" maxLength={25} autoComplete="tel"/></label></>}
-      <label>Email<input name="email" disabled={staticStorefront} type="email" required autoComplete="email"/></label>
-      <label>Password<input name="password" disabled={staticStorefront} type="password" minLength={register?10:1} maxLength={128} required autoComplete={register?'new-password':'current-password'}/></label>
+      <label>Email<input name="email" type="email" inputMode="email" autoCapitalize="none" spellCheck={false} enterKeyHint="next" required autoComplete="email"/></label>
+      <label>Password<input name="password" type="password" enterKeyHint="go" minLength={register?10:1} maxLength={128} required autoComplete={register?'new-password':'current-password'}/></label>
       {!register&&<Link className="auth-recovery-link" to={'/forgot-password?next='+encodeURIComponent(redirect)}>Forgot password?</Link>}
       {error&&<p className="form-error" role="alert">{error}</p>}<button className="button primary" disabled={busy||staticStorefront}>{busy?'Please wait…':register?'Create account':'Sign in'}</button>
     </form><p className="auth-switch">{register?'Already have an account?':'New to '+brandName+'?'} <Link to={(register?'/login':'/register')+'?next='+encodeURIComponent(redirect)}>{register?'Sign in':'Create account'}</Link></p>

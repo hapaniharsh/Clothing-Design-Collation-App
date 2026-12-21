@@ -47,9 +47,13 @@ Deploy the production build and Node API together at the root of the same origin
 
 ### GitHub Pages
 
-The workflow on `supabase-render-preview` publishes only `dist-pages/`. Without an APP_ORIGIN repository variable, Pages displays the bundled public catalog and guest lists. It cannot run the Express API. No account data, payment credentials, private downloads or database files are included. Setting APP_ORIGIN and rebuilding routes visitors to the full marketplace so cookies and the API share one origin. Use GitHub Actions as the Pages source.
+Use GitHub Actions as the Pages source. The workflow on `supabase-render-preview` publishes only `dist-pages/`. It stops before upload if the hosted account service is missing or misconfigured. Pages redirects to the hosted marketplace so the API and secure session cookies share one origin.
 
-Run `npm run build:pages` and `node tests/pages.mjs` to check the standalone catalog locally. Set TEST_CHROME to a Chrome executable when Playwright browsers are unavailable.
+1. Deploy the same revision of `supabase-render-preview` to Render using the settings in `render.yaml`. Before replacing a SQLite deployment, back up and reconcile its accounts, orders and uploads with Supabase. Changing databases does not migrate existing records. Configure Supabase recovery as described above.
+2. Verify `/api/auth/readiness` returns JSON with the exact HTTPS marketplace origin. Set the GitHub repository Actions variable `APP_ORIGIN` to that origin without a path. Keep database credentials and Supabase keys on Render.
+3. Run the Pages workflow again. To reproduce its checks locally, export `APP_ORIGIN`, run `npm run build:pages -- --verify-host` and then `node tests/pages.mjs`. Set TEST_CHROME to a Chrome executable when Playwright Chromium is unavailable.
+
+For offline catalog testing only, unset APP_ORIGIN and run `npm run build:catalog` followed by `node tests/pages.mjs`. This build deliberately disables accounts and checkout. Do not publish it as the marketplace.
 
 Use a fresh production data directory so test accounts, orders, and wallet credits stay in the test environment. Upload real listings and original embroidery files through the admin dashboard. Seeded design listings are hidden when Razorpay is configured. Add your customer support details and review the store policy copy for your business before publishing.
 
@@ -78,7 +82,7 @@ The `render.yaml` Blueprint builds and starts the app as an HTTPS web service. c
 
 ## Verification
 
-Run `npm test` for the database, account, admin, payment, and download integration checks. For browser tests, run `npm run build`, install Chromium with `npx playwright install chromium`, then run `npm run test:browser`. The browser suite launches its own local server and uses a separate test database. Set `TEST_CHROME` to use an existing Chrome executable.
+Run `npm test` for the database, account, admin, payment, and download integration checks. For browser tests, run `npm run build`, install browsers with `npx playwright install chromium webkit`, then run `npm run test:browser`. The browser suite launches its own local server and uses a separate test database. Set `TEST_CHROME` to use an existing Chrome executable.
 
 For PostgreSQL integration tests, set `TEST_POSTGRES_URL` to a fresh disposable database after running `npm run db:setup` there. Set `TEST_POSTGRES_IMPORT_URL` to a separate empty test database to run the SQLite import regression. Then run `npm test`.
 

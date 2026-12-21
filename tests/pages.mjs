@@ -11,6 +11,23 @@ const browser=await chromium.launch({executablePath:process.env.TEST_CHROME||und
 try {
   for(const width of [375,1440]) {
     const page=await browser.newPage({viewport:{width,height:840}});
+    if(process.env.APP_ORIGIN) {
+      const host=new URL(process.env.APP_ORIGIN).origin;
+      // Inspect the handoff without sending test tokens or requests to production.
+      await page.route(host+'/**',route=>route.fulfill({contentType:'text/html',body:'Hosted app'}));
+      for(const [path,target] of [
+        ['login/?next=%2Forders','login?next=%2Forders'],
+        ['forgot-password/','forgot-password'],
+        ['register/','register'],
+        ['reset-password/#token='+'a'.repeat(64),'reset-password#token='+'a'.repeat(64)]
+      ]) {
+        await page.goto(root+path,{waitUntil:'commit'});
+        await page.waitForURL(host+'/'+target,{timeout:10000});
+      }
+      console.log('Pages account redirects passed at '+width+'px');
+      await page.close();
+      continue;
+    }
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     page.on('response',response=>{
@@ -37,7 +54,15 @@ try {
         await page.reload();
         await page.getByText('Heritage Floral Neckline',{exact:true}).first().waitFor();
       }
-      if(route==='login') assert.equal(await page.locator('input[type=password]').isDisabled(),true);
+      if(route==='login') {
+        for(const type of ['email','password']) {
+          const input=page.locator('input[type='+type+']');
+          assert.ok(await input.isEditable());
+          await input.click();
+          assert.ok(await input.evaluate(el=>document.activeElement===el));
+        }
+        assert.ok(await page.locator('form button.primary').isDisabled());
+      }
       assert.equal(new URL(page.url()).pathname,base+route);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     }

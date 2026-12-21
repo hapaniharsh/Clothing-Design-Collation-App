@@ -5,13 +5,35 @@ import { callbackPage } from './build-pages-callback.mjs';
 
 const base='/Clothing-Design-Collation-App/';
 const outDir='dist-pages';
-const origin=process.env.APP_ORIGIN;
+const catalogOnly=process.argv.includes('--catalog-only');
+const origin=catalogOnly ? '' : process.env.APP_ORIGIN?.trim().replace(/\/$/,'');
+if(!catalogOnly && !origin) throw new Error('Set APP_ORIGIN to the hosted marketplace HTTPS origin. For local catalog tests use npm run build:catalog.');
 if(origin && (!origin.startsWith('https://') || origin===new URL(base,'https://hapaniharsh.github.io').origin))
   throw new Error('APP_ORIGIN must point to a separate HTTPS marketplace host.');
 const callback=origin && callbackPage(origin);
+if(origin && process.argv.includes('--verify-host')) {
+  const response=await fetch(origin+'/api/auth/readiness',{redirect:'error',signal:AbortSignal.timeout(90000)});
+  const status=await response.json().catch(()=>null);
+  if(!response.ok || status?.marketplaceOrigin!==origin)
+    throw new Error('The hosted marketplace is not ready. Check the Render branch, Supabase configuration and secure cookies before publishing Pages.');
+}
 await build({base,define:{'import.meta.env.VITE_MARKETPLACE_ORIGIN':JSON.stringify(origin||'')},build:{outDir}});
 const read=file=>readFileSync(outDir+'/'+file,'utf8');
 const write=(file,data)=>writeFileSync(outDir+'/'+file,data);
+// Upgrade already-open, disabled sign-in screens from the old Pages installation.
+// Only the Pages build has this worker. Never reload a live marketplace form.
+if(origin) write('sw.js',read('sw.js')+`
+self.addEventListener('activate',event=>{
+  event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(windows=>
+    Promise.all(windows.map(client=>{
+      const url=new URL(client.url);
+      if(url.origin!==self.location.origin || !url.pathname.startsWith(base)) return;
+      if(!['login','login/','register','register/'].includes(url.pathname.slice(base.length))) return;
+      return client.navigate(client.url).catch(()=>undefined);
+    }))
+  ));
+});
+`);
 
 // Build from versioned public examples only. Never connect to a customer database.
 const catalog={payment:'disabled'};

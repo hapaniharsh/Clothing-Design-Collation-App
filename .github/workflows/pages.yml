@@ -42,16 +42,14 @@ jobs:
         run: |
           SUPABASE_DATABASE_URL="$TEST_POSTGRES_URL" npm run db:setup
           npm test
-      - run: npm run build:pages
+      - run: npm run build:catalog
       - run: TEST_CHROME="$(which google-chrome)" node tests/pages.mjs
-      - name: Connect to hosted marketplace if configured
+      - name: Verify the account service and build the hosted storefront
         env:
           APP_ORIGIN: ${{ vars.APP_ORIGIN }}
         run: |
-          if [ -n "$APP_ORIGIN" ]; then
-            curl --fail --silent --show-error --max-time 90 "$APP_ORIGIN/healthz"
-            npm run build:pages
-          fi
+          npm run build:pages -- --verify-host
+          TEST_CHROME="$(which google-chrome)" node tests/pages.mjs
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist-pages
