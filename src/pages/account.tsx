@@ -58,7 +58,7 @@ export function Orders() {
   return <><PageTitle title="My Orders" description="View and manage your purchased designs."/>
     {loading ? <div className="loading" role="status">Loading your orders…</div>
       : !account?.orders.length ? <Empty title="No Orders Yet" description="Your purchased designs will appear here." icon={<ShoppingBag size={31} strokeWidth={1.55}/>}
-        action={account ? <ActionLink to="/product-design">Explore Designs</ActionLink> : <ActionLink to="/login?next=%2Forders">Sign In</ActionLink>}/>
+        action={account ? <ActionLink to="/">Explore Designs</ActionLink> : <ActionLink to="/login?next=%2Forders">Sign In</ActionLink>}/>
       : <div className="rows">
         {account.orders.map(order=>{
           const design=designs.find(item=>item.id===order.item);
@@ -108,7 +108,7 @@ export function Favourites() {
   return <><PageTitle title="Favourite Designs" description="Your saved embroidery designs, all in one place."/>
     {designs.length ? <DesignGrid designs={designs} onRemoveFavourite={id=>void setList('favourites',id,false)}/>
       : loading ? <div className="loading" role="status">Loading your favourite designs…</div>
-      : <Empty title="No Favourite Designs Yet" icon={<Heart size={31} strokeWidth={1.55}/>} action={<ActionLink to="/product-design">Explore Designs</ActionLink>}/>}
+      : <Empty title="No Favourite Designs Yet" icon={<Heart size={31} strokeWidth={1.55}/>} action={<ActionLink to="/">Explore Designs</ActionLink>}/>}
   </>;
 }
 export function AccountGate({children,next}: {children:ReactNode;next:string}) {

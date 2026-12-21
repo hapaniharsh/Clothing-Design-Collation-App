@@ -29,8 +29,8 @@
   .topbar-inner { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:14px; }
   .topbar-left { height:100%; }
   .topbar-actions { justify-self:end; }
-  .topbar .desktop-nav { gap:clamp(10px,1.45vw,23px); }
-  .topbar .desktop-nav a { font-size:clamp(.72rem,1.04vw,.89rem); }
+  .topbar .desktop-nav { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:clamp(10px,1.45vw,23px); }
+  .topbar .desktop-nav a { justify-items:center; font-size:clamp(.72rem,1.04vw,.89rem); }
 }
 
 .design-tabs { display:grid; grid-template-columns:repeat(5,minmax(min-content,1fr)); gap:8px; margin-bottom:20px; overflow:auto; padding:3px; scrollbar-width:thin; scrollbar-color:var(--accent) transparent; }

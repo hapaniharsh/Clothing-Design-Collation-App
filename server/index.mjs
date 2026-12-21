@@ -316,6 +316,11 @@ if (storageEnabled) {
   });
 }
 app.use('/uploads',express.static(images,{dotfiles:'deny',maxAge:'7d',immutable:true,index:false,fallthrough:false}));
+// Keep existing bookmarks and filtered catalog links working.
+app.get('/product-design',(req,res)=>{
+  const query=req.originalUrl.indexOf('?');
+  res.redirect(308,query<0?'/':'/'+req.originalUrl.slice(query));
+});
 if (dev) {
   const {createServer}=await import('vite');
   const vite=await createServer({server:{middlewareMode:true,watch:{ignored:['**/data/**','**/.npm-cache/**']}},appType:'spa'});

@@ -9,6 +9,8 @@ function FooterColumn({title,children}:{title:string;children:ReactNode}) {
   return <details className="footer-column" open><summary>{title}<ChevronDown size={15}/></summary><div>{children}</div></details>;
 }
 
+const backToCatalog=()=>window.scrollTo(0,0);
+
 export function HomeFooter() {
   const {catalog}=useShop();
   const company=catalog.settings[0];
@@ -33,10 +35,15 @@ export function HomeFooter() {
       <label className="sr-only" htmlFor="newsletter-email">Newsletter email address</label><input id="newsletter-email" name="email" type="email" maxLength={254} required autoComplete="email" placeholder="Enter your email address"/><button className="button" disabled={busy}>Subscribe <ArrowRight size={17}/></button>
     </form>{status&&<p className="newsletter-status" role="status">{status}</p>}</section>
     <div className="footer-grid">
-      <div className="footer-about"><Link to="/" aria-label={brandName+' home'}><Brand/></Link><p>Machine embroidery designs, stitch previews, and downloadable files for your next creation.</p>
+      <div className="footer-about"><Link to="/" onClick={backToCatalog} aria-label={brandName+' home'}><Brand/></Link><p>Machine embroidery designs, stitch previews, and downloadable files for your next creation.</p>
         <div className="footer-socials">{socials.filter(social=>social.href).map(({title,href,icon:Icon})=><a href={href} key={title} target="_blank" rel="noreferrer" aria-label={title}><Icon size={17}/></a>)}</div>
       </div>
-      <FooterColumn title="Shop"><Link to="/">Home</Link><Link to="/product-design">Product Design</Link><Link to="/product-design?filter=popular">Top Selling</Link><Link to="/product-design?filter=new">New Arrivals</Link><Link to="/product-design?filter=collections">Latest Collections</Link></FooterColumn>
+      <FooterColumn title="Shop">
+        <Link to="/" onClick={backToCatalog}>Home</Link>
+        <Link to="/?filter=popular" onClick={backToCatalog}>Top Selling</Link>
+        <Link to="/?filter=new" onClick={backToCatalog}>New Arrivals</Link>
+        <Link to="/?filter=collections" onClick={backToCatalog}>Latest Collections</Link>
+      </FooterColumn>
       <FooterColumn title="My Account"><Link to="/profile">My Profile</Link><Link to="/wallet">My Balance</Link><Link to="/orders">My Orders</Link><Link to="/favourites">Favourite Designs</Link></FooterColumn>
       <FooterColumn title="Help &amp; Legal"><Link to="/contact">Help &amp; Contact</Link><Link to="/privacy">Privacy Policy</Link><Link to="/terms">Terms &amp; Conditions</Link></FooterColumn>
     </div>

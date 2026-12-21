@@ -2,15 +2,15 @@ import {devices,webkit} from '@playwright/test';
 import { readFileSync as readMail } from 'node:fs';
 import { test, expect } from '@playwright/test';
 
-const pages=['/product-design','/bulk','/categories','/categories/category-1','/design/1706831','/bulk/150091','/cart','/packages','/notifications','/orders','/downloads','/reviews','/favourites','/login','/register','/forgot-password','/reset-password','/privacy','/terms','/contact','/rate','/how-to-use','/telegram','/wallet','/profile','/delete-account','/admin','/payment/success','/payment/failure','/payment/cancelled','/payment/pending'];
-const mainLinks=['Home','Product Design','Favourite Designs'];
+const pages=['/bulk','/categories','/categories/category-1','/design/1706831','/bulk/150091','/cart','/packages','/notifications','/orders','/downloads','/reviews','/favourites','/login','/register','/forgot-password','/reset-password','/privacy','/terms','/contact','/rate','/how-to-use','/telegram','/wallet','/profile','/delete-account','/admin','/payment/success','/payment/failure','/payment/cancelled','/payment/pending'];
+const mainLinks=['Home','Favourite Designs'];
 const viewports=[
   [320,740,2],[360,800,2],[375,812,2],[390,844,2],[425,900,2],[768,1024,3],[1023,768,3],
   [1024,900,4],[1366,900,5],[1440,1050,5],[1920,1080,5],
 ];
-test.describe('Product Design catalog',()=>{
+test.describe('Home catalog',()=>{
   test.use({serviceWorkers:'block'});
-  test('Product Design lists the entire catalog and opens product details',async({page})=>{
+  test('Home lists the entire catalog and opens product details',async({page})=>{
     await page.setViewportSize({width:1100,height:900});
     const catalog=await (await page.request.get('/api/catalog')).json();
     const category={...catalog.categories[0],id:'new-browser-category',name:'Newly added category'};
@@ -19,10 +19,11 @@ test.describe('Product Design catalog',()=>{
     await Promise.all([page.waitForResponse('**/api/catalog'),page.goto('/')]);
     await page.route('**/api/catalog',route=>route.fulfill({json:{...catalog,categories:[...catalog.categories,category],products:[...catalog.products,product]}}));
     await expect(nav.getByRole('link')).toHaveText(mainLinks);
-    const productNav=nav.getByRole('link',{name:'Product Design',exact:true});
-    await productNav.click();
-    await expect(productNav).toHaveAttribute('aria-current','page');
-    await expect(page.getByRole('heading',{name:'Product Design'})).toBeVisible();
+    const homeNav=nav.getByRole('link',{name:'Home',exact:true});
+    await nav.getByRole('link',{name:'Favourite Designs'}).click();
+    await homeNav.click();
+    await expect(homeNav).toHaveAttribute('aria-current','page');
+    await expect(page.locator('a[href*="product-design"]')).toHaveCount(0);
     const categoryOptions=page.getByRole('region',{name:'Categories'});
     const allDesigns=categoryOptions.getByRole('button',{name:'All Designs',exact:true});
     await expect(allDesigns).toHaveAttribute('aria-pressed','true');
@@ -38,7 +39,7 @@ test.describe('Product Design catalog',()=>{
     await expect(newCategory.locator('img')).toHaveAttribute('src',category.image);
     await newCategory.click();
     await expect(newCategory).toHaveAttribute('aria-pressed','true');
-    await expect(page).toHaveURL('/product-design?category='+category.id);
+    await expect(page).toHaveURL('/?category='+category.id);
     await expect(cards).toHaveCount(1);
     await expect(newCard).toBeVisible();
     await allDesigns.click();
@@ -46,9 +47,9 @@ test.describe('Product Design catalog',()=>{
     await newCard.locator('.card-image').click();
     await expect(page).toHaveURL('/design/'+product.id);
     await expect(page.getByRole('heading',{name:product.name,exact:true})).toBeVisible();
-    await expect(productNav).toHaveAttribute('aria-current','page');
+    await expect(homeNav).toHaveAttribute('aria-current','page');
   });
-  test('Home can rank products by sales and Product Design combines all five filters with categories',async({page})=>{
+  test('Home ranks products by sales and combines all five filters with categories',async({page})=>{
     await page.setViewportSize({width:1280,height:900});
     const catalog=await (await page.request.get('/api/catalog')).json();
     const [recent,bestseller]=catalog.products;
@@ -63,7 +64,7 @@ test.describe('Product Design catalog',()=>{
     await expect(page.locator('.design-grid .card-image')).toHaveCount(products.length+catalog.bulk.length);
     await page.getByRole('group',{name:'Product filters'}).getByRole('button',{name:'Top Selling'}).click();
     await expect(page.locator('.card-image').first()).toHaveAttribute('href','/bulk/'+bestsellerPack.id);
-    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Product Design',exact:true}).click();
+    await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Home',exact:true}).click();
     const filters=page.getByRole('group',{name:'Product filters'});
     await expect(filters.getByRole('button')).toHaveText(['Top Selling','This Week','New Arrivals','Customer Favourites','Latest Collections']);
     await expect(filters.locator('[aria-pressed="true"]')).toHaveCount(0);
@@ -94,12 +95,34 @@ test.describe('Product Design catalog',()=>{
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 });
+test('old catalog links preserve search and filters with the service worker active',async({page})=>{
+  await page.goto('/');
+  await page.evaluate(()=>navigator.serviceWorker.ready.then(()=>true));
+  const query='?q=1706831&category=category-1&filter=new';
+  const response=await page.request.get('/product-design/'+query,{maxRedirects:0});
+  expect(response.status()).toBe(308);
+  expect(response.headers().location).toBe('/'+query);
+  await page.goto('/product-design/'+query+'#designs');
+  await expect(page).toHaveURL('/'+query+'#designs');
+  expect(await page.evaluate(()=>!!navigator.serviceWorker.controller)).toBe(true);
+  await expect(page.locator('.design-card')).toHaveCount(1);
+  await expect(page.locator('.design-card')).toContainText('1706831');
+  await expect(page.locator('a[href*="product-design"]')).toHaveCount(0);
+  const footer=page.locator('footer');
+  for(const [label,filter] of [['Top Selling','popular'],['Latest Collections','collections'],['New Arrivals','new']]){
+    await footer.getByRole('link',{name:label,exact:true}).click();
+    await expect(page).toHaveURL('/?filter='+filter);
+    await expect(page.getByRole('button',{name:label,exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0);
+  }
+});
+
 test('legacy category links open the merged catalog with mobile filters and product actions',async({page})=>{
   await page.setViewportSize({width:320,height:740});
   const category='category-1';
   const catalog=await (await page.request.get('/api/catalog')).json();
   await page.goto('/categories/'+category);
-  await expect(page).toHaveURL('/product-design?category='+category);
+  await expect(page).toHaveURL('/?category='+category);
   const section=page.getByRole('region',{name:'Categories'});
   await expect(section.getByRole('button',{name:catalog.categories.find(item=>item.id===category).name})).toHaveAttribute('aria-pressed','true');
   const row=section.locator('.product-category-row');
@@ -115,7 +138,7 @@ test('legacy category links open the merged catalog with mobile filters and prod
   await card.getByRole('button',{name:'Add to Cart'}).click();
   await expect(card.getByRole('link',{name:'View Cart'})).toHaveAttribute('href','/cart');
   await card.getByRole('button',{name:'Buy Now'}).click();
-  await expect(page).toHaveURL('/login?next=%2Fproduct-design%3Fcategory%3D'+category);
+  await expect(page).toHaveURL('/login?next=%2F%3Fcategory%3D'+category);
 });
 test('search supports name, design ID, category, format, clearing and Escape',async({page})=>{
   await page.goto('/');
@@ -224,7 +247,7 @@ test('Favourite Designs keeps saved products after refresh and removes them with
   await expect(page.getByRole('heading',{name:'No Favourite Designs Yet'})).toBeVisible();
   await expect(page.locator('.empty-icon .lucide-heart')).toBeVisible();
   await page.getByRole('link',{name:'Explore Designs'}).click();
-  await expect(page).toHaveURL('/product-design');
+  await expect(page).toHaveURL('/');
   await page.locator('.card-image[href="/design/1706831"]').click();
   await page.getByRole('button',{name:'Add favourite'}).click();
   await expect(page.getByRole('button',{name:'Remove favourite'})).toBeVisible();
@@ -344,7 +367,7 @@ test('My Balance shows real wallet activity, filters it, and keeps the sidebar i
 });
 test('cart quantities and rupee totals update when products are removed',async({page})=>{
   await page.setViewportSize({width:375,height:812});
-  await page.goto('/product-design');
+  await page.goto('/');
   for (const id of ['1706831','1310789']) {
     const card=page.locator('.design-card').filter({has:page.locator('.card-image[href="/design/'+id+'"]')});
     await card.getByRole('button',{name:'Add to Cart'}).click();
@@ -543,6 +566,11 @@ for (const [width,height,columns] of viewports) {
     });
     await page.goto('/');
     await expect(page).toHaveTitle('M Tanish');
+    await expect(page.locator('a[href*="product-design"]')).toHaveCount(0);
+    const primary=page.locator(width<1024?'.bottom-nav':'.desktop-nav');
+    const widths=await primary.locator('a').evaluateAll(links=>links.map(link=>link.getBoundingClientRect().width));
+    expect(widths).toHaveLength(2);
+    expect(widths[0]).toBeCloseTo(widths[1],0);
     await expect(page.locator('main').getByRole('search')).toBeVisible();
     await expect(page.getByRole('group',{name:'Product filters'})).toBeVisible();
     await expect(page.locator('.editorial-home,.carousel,.service-grid,.featured-card,.home-reviews,.quick-wrap')).toHaveCount(0);
@@ -590,7 +618,7 @@ for (const [width,height,columns] of viewports) {
       await expect(nav.locator('a')).toHaveCount(mainLinks.length);
       expect(await nav.getByRole('link').evaluateAll(links=>links.map(link=>link.getAttribute('aria-label')))).toEqual(mainLinks);
       await expect(nav).toHaveText('');
-      for (const label of ['Product Design','Favourite Designs','Home']) {
+      for (const label of ['Favourite Designs','Home']) {
         const link=nav.getByRole('link',{name:label,exact:true});
         await link.click();
         await expect(link).toHaveAttribute('aria-current','page');
@@ -656,7 +684,7 @@ test('demo buyer can search, sign up, purchase and download',async({page})=>{
   await expect(page.getByRole('heading',{name:'Payment unsuccessful'})).toBeVisible();
   await page.getByRole('link',{name:'Check my orders'}).click();
   await expect(page.getByRole('heading',{name:'No Orders Yet'})).toBeVisible();
-  await expect(page.getByRole('link',{name:'Explore Designs',exact:true})).toHaveAttribute('href','/product-design');
+  await expect(page.getByRole('link',{name:'Explore Designs',exact:true})).toHaveAttribute('href','/');
   await page.getByRole('link',{name:'Shopping cart, 1 item'}).click();
   await page.getByRole('button',{name:'Checkout'}).click();
   await page.getByRole('button',{name:'Simulate successful payment'}).click();
@@ -755,30 +783,28 @@ test('desktop newsletter clears the last product row as the catalog changes',asy
   }
 });
 
-test('Home and Product Design refresh additions, edits and removals on focus',async({page})=>{
+test('Home refreshes additions, edits and removals on focus',async({page})=>{
   const catalog=await (await page.request.get('/api/catalog')).json();
   let products=catalog.products;
   await page.route('**/api/catalog',route=>route.fulfill({json:{...catalog,products}}));
-  for(const route of ['/','/product-design']){
-    await page.goto(route);
-    const cards=page.locator('.design-card');
-    await expect(cards).toHaveCount(catalog.products.length+catalog.bulk.length);
-    const extra={...products[0],id:'focus-check',name:'Added design'};
-    const card=cards.filter({hasText:extra.id});
-    const sync=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-    products=[...catalog.products,extra];
-    await sync();
-    await expect(card).toContainText(extra.name);
-    products=[...catalog.products,{...extra,name:'Edited design'}];
-    await sync();
-    await expect(card).toContainText('Edited design');
-    products=catalog.products;
-    await sync();
-    await expect(card).toHaveCount(0);
-  }
+  await page.goto('/');
+  const cards=page.locator('.design-card');
+  await expect(cards).toHaveCount(catalog.products.length+catalog.bulk.length);
+  const extra={...products[0],id:'focus-check',name:'Added design'};
+  const card=cards.filter({hasText:extra.id});
+  const sync=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  products=[...catalog.products,extra];
+  await sync();
+  await expect(card).toContainText(extra.name);
+  products=[...catalog.products,{...extra,name:'Edited design'}];
+  await sync();
+  await expect(card).toContainText('Edited design');
+  products=catalog.products;
+  await sync();
+  await expect(card).toHaveCount(0);
 });
 
-test('Home and Product Design share card order, details and actions',async({page})=>{
+test('Legacy catalog link opens Home with the same card order, details and actions',async({page})=>{
   const catalog=await (await page.request.get('/api/catalog')).json();
   const cards=page.locator('.design-card');
   const snapshot=async()=>{
@@ -787,6 +813,7 @@ test('Home and Product Design share card order, details and actions',async({page
       ...Array.from(card.querySelectorAll('img'),img=>img.src)]));
   };
   await page.goto('/product-design');
+  await expect(page).toHaveURL('/');
   const expected=await snapshot();
   await page.goto('/');
   expect(await snapshot()).toEqual(expected);

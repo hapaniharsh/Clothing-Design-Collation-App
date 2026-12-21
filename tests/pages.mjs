@@ -81,7 +81,10 @@ try {
         }
         assert.ok(await page.locator('form button.primary').isDisabled());
       }
-      assert.equal(new URL(page.url()).pathname,base+route);
+      if(route==='product-design') {
+        await page.waitForURL(root);
+        await page.locator('.design-grid .design-card').first().waitFor();
+      } else assert.equal(new URL(page.url()).pathname,base+route);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     }
     assert.deepEqual(errors,[]);

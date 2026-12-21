@@ -7,24 +7,24 @@ import { AccountGate, AuthPage, Cart, DeleteAccount, Favourites, Information, No
 import { WalletPage } from '../pages/wallet';
 const Admin=lazy(()=>import('../pages/admin').then(module=>({default:module.Admin})));
 
-function CategoryRedirect() {
+function CatalogRedirect() {
   const {category}=useParams();
   const {search,hash}=useLocation();
   const params=new URLSearchParams(search);
   if(category) params.set('category',category);
-  return <Navigate to={{pathname:'/product-design',search:params.toString(),hash}} replace/>;
+  return <Navigate to={{pathname:'/',search:params.toString(),hash}} replace/>;
 }
 
 export function AppRoutes() {
   return <Routes>
-        <Route path="/" element={<Browse key="home" mode="products" home/>}/>
+        <Route path="/" element={<Browse key="home" mode="products"/>}/>
         <Route path="/designs" element={<Browse mode="designs"/>}/>
-        <Route path="/product-design" element={<Browse key="product-design" mode="products"/>}/>
+        <Route path="/product-design" element={<CatalogRedirect/>}/>
         <Route path="/bulk" element={<Browse mode="bulk"/>}/>
         <Route path="/bulk/:id" element={<Details key="bulk" bulk/>}/>
         <Route path="/design/:id" element={<Details/>}/>
-        <Route path="/categories" element={<CategoryRedirect/>}/>
-        <Route path="/categories/:category" element={<CategoryRedirect/>}/>
+        <Route path="/categories" element={<CatalogRedirect/>}/>
+        <Route path="/categories/:category" element={<CatalogRedirect/>}/>
         <Route path="/orders" element={<Orders/>}/>
         <Route path="/downloads" element={<Navigate to="/favourites" replace/>}/>
         <Route path="/reviews" element={<ReviewsPage/>}/>

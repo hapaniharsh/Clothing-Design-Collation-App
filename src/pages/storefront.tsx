@@ -14,7 +14,7 @@ export function SearchBar({autoFocus=false,path='/designs'}:{autoFocus?:boolean;
   const [query,setQuery]=useState(active);
   useEffect(()=>setQuery(active),[active]);
   const search=(value:string)=>{
-    const next=new URLSearchParams(path==='/product-design'||path==='/'?params:undefined);
+    const next=new URLSearchParams(path==='/'?params:undefined);
     if(value.trim()) next.set('q',value.trim());
     else next.delete('q');
     navigate({pathname:path,search:next.toString()});
@@ -37,7 +37,7 @@ const productFilters=[
 ] as const;
 type ProductFilter=typeof productFilters[number]['id'];
 
-export function Browse({mode='designs',home=false}:{home?:boolean;mode?:'designs'|'bulk'|'products'}) {
+export function Browse({mode='designs'}:{mode?:'designs'|'bulk'|'products'}) {
   const {catalog,loading,refreshCatalog,account,favourites}=useShop();
   const [params,setParams]=useSearchParams();
   const [sort,setSort]=useState('default');
@@ -111,9 +111,7 @@ export function Browse({mode='designs',home=false}:{home?:boolean;mode?:'designs
     setParams(next,{preventScrollReset:true});
   };
   return <>
-    {allProducts&&<>
-      {!home&&<PageTitle title="Product Design"/>}
-      <section className="product-categories" aria-labelledby="product-categories-title">
+    {allProducts&&<section className="product-categories" aria-labelledby="product-categories-title">
         <h2 id="product-categories-title">Categories</h2>
         <div className="product-category-row" ref={categoryRow}>
           <button className="category-card" type="button" aria-pressed={!selected} onClick={()=>change('')}>
@@ -124,9 +122,8 @@ export function Browse({mode='designs',home=false}:{home?:boolean;mode?:'designs
             <span>{item.name}</span>
           </button>)}
         </div>
-      </section>
-    </>}
-    <SearchBar path={home ? '/' : allProducts ? '/product-design' : '/designs'}/>
+    </section>}
+    <SearchBar path={allProducts ? '/' : '/designs'}/>
     <section className="catalog-section" id="designs">
       <div className="catalog-heading"><div><h2>{query ? 'Search results' : allProducts ? 'Products' : mode==='bulk' ? 'Bulk Designs' : 'All Designs'}</h2><p>{query ? `Results for “${query}”` : group && allProducts ? group.name : mode==='bulk' ? 'Shop curated collections of machine embroidery designs.' : 'Browse the machine embroidery catalog.'}</p></div>
       <label className="sort"><ArrowDownUp size={17}/><span className="sr-only">Sort designs</span><select value={sort} onChange={event=>setSort(event.target.value)}><option value="default">{filter&&filter!=='new'&&filter!=='collections'?'Filter order':'Latest first'}</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select></label></div>

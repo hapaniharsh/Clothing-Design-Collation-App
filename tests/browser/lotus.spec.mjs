@@ -8,7 +8,7 @@ test('Lotus gallery, favourites and wallet purchase with an isolated original fi
   expect(product).toHaveLength(1);
   expect(product[0]).toMatchObject({name,price:200,colour:'Black',embroideryColour:'Pink and Silver'});
   await page.setViewportSize({width:375,height:812});
-  await page.goto('/product-design?q=%2300001');
+  await page.goto('/?q=%2300001');
   const card=page.locator('article').filter({hasText:name});
   await expect(card).toContainText('#00001');
   await expect(card).toContainText('₹200');
@@ -47,7 +47,7 @@ test('Lotus gallery, favourites and wallet purchase with an isolated original fi
   }});
   expect(upload.ok()).toBeTruthy();
   await page.setViewportSize({width:1366,height:900});
-  await page.goto('/product-design');
+  await page.goto('/');
   await card.getByRole('button',{name:'Buy Now'}).click();
   await expect(page.getByRole('button',{name:'Pay with wallet'})).toBeVisible();
   await page.goto('/design/00001');

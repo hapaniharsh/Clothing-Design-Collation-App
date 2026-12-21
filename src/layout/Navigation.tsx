@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Bell, Heart, House, Layers3, LogOut, Menu, MessageCircle, Search, Share2, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, UserRound, Wallet, X } from 'lucide-react';
+import { Bell, Heart, House, LogOut, Menu, MessageCircle, Search, Share2, ShieldCheck, ShoppingBag, ShoppingCart, Trash2, UserRound, Wallet, X } from 'lucide-react';
 import { Brand, IconButton, Modal } from '../components';
 import { useShop } from '../context';
 import { SearchBar } from '../pages/storefront';
@@ -8,7 +8,6 @@ import { brandName, money } from '../model';
 
 const primaryNav=[
   {to:'/',label:'Home',icon:House},
-  {to:'/product-design',label:'Product Design',icon:Layers3},
   {to:'/favourites',label:'Favourite Designs',icon:Heart},
 ];
 const accountNav=[
@@ -18,7 +17,7 @@ const accountNav=[
 ];
 const activeTab=(path:string)=>{
   const section=path.split('/')[1].toLowerCase();
-  if (['bulk','design','designs'].includes(section)) return '/product-design';
+  if (['bulk','design','designs'].includes(section)) return '/';
   return '/'+section;
 };
 export const isDetail=(path:string)=>/^\/(design|bulk)\//.test(path);
@@ -51,7 +50,6 @@ export function Topbar() {
 }
 const filledNavigationIcons: Record<string,string> = {
   '/':'M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2h-4v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8H5a2 2 0 0 1-2-2z',
-  '/product-design':'M11.2 2.2a2 2 0 0 1 1.6 0l8.6 3.9a1 1 0 0 1 0 1.8l-8.6 3.9a2 2 0 0 1-1.6 0L2.6 7.9a1 1 0 0 1 0-1.8z M3 10.3l8.6 3.9a1 1 0 0 0 .8 0l8.6-3.9 1 .5a1 1 0 0 1 0 1.8l-9.2 4.2a2 2 0 0 1-1.6 0L2 12.6a1 1 0 0 1 0-1.8z M3 15.3l8.6 3.9a1 1 0 0 0 .8 0l8.6-3.9 1 .5a1 1 0 0 1 0 1.8l-9.2 4.2a2 2 0 0 1-1.6 0L2 17.6a1 1 0 0 1 0-1.8z',
   '/favourites':'M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z',
 };
 
