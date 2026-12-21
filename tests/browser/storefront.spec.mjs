@@ -728,6 +728,33 @@ test('demo buyer can search, sign up, purchase and download',async({page})=>{
   await expect(page.getByRole('status').filter({hasText:'Your account was deleted.'})).toBeVisible();
 });
 
+test('desktop newsletter clears the last product row as the catalog changes',async({page})=>{
+  const catalog=await (await page.request.get('/api/catalog')).json();
+  let products=catalog.products;
+  await page.route('**/api/catalog',route=>route.fulfill({json:{...catalog,products}}));
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/');
+  const cards=page.locator('.design-grid .design-card');
+  await expect(cards).toHaveCount(products.length+catalog.bulk.length);
+  await page.locator('#launch-screen').waitFor({state:'detached'});
+  for(const width of [1024,1120,1269,1270,1440,1920]){
+    await page.setViewportSize({width,height:900});
+    for(const count of [catalog.products.length-1,catalog.products.length]){
+      products=catalog.products.slice(0,count);
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      await expect(cards).toHaveCount(count+catalog.bulk.length);
+      await cards.last().evaluate(card=>card.scrollIntoView({block:'center'}));
+      const clearance=await cards.evaluateAll(items=>{
+        const top=document.querySelector('.newsletter').getBoundingClientRect().top;
+        return top-Math.max(...items.map(card=>card.getBoundingClientRect().bottom));
+      });
+      expect(clearance,'gap at '+width+'px').toBeGreaterThanOrEqual(50);
+      const lastRow=cards.locator('.product-card-actions button:enabled');
+      await lastRow.last().click({trial:true});
+    }
+  }
+});
+
 test('Home and Product Design refresh additions, edits and removals on focus',async({page})=>{
   const catalog=await (await page.request.get('/api/catalog')).json();
   let products=catalog.products;
