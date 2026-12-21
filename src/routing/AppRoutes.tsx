@@ -2,7 +2,6 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { ActionLink, Empty } from '../components';
 import { Browse, Details } from '../pages/storefront';
-import { Home } from '../pages/home';
 import { ReviewsPage } from '../pages/reviews';
 import { AccountGate, AuthPage, Cart, DeleteAccount, Favourites, Information, Notifications, Orders, Packages, PasswordRecovery, PaymentPending, PaymentResult, Profile } from '../pages/account';
 import { WalletPage } from '../pages/wallet';
@@ -18,7 +17,7 @@ function CategoryRedirect() {
 
 export function AppRoutes() {
   return <Routes>
-        <Route path="/" element={<Home/>}/>
+        <Route path="/" element={<Browse key="home" mode="products" home/>}/>
         <Route path="/designs" element={<Browse mode="designs"/>}/>
         <Route path="/product-design" element={<Browse key="product-design" mode="products"/>}/>
         <Route path="/bulk" element={<Browse mode="bulk"/>}/>

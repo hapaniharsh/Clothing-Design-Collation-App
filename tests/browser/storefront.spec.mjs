@@ -6,7 +6,7 @@ const pages=['/product-design','/bulk','/categories','/categories/category-1','/
 const mainLinks=['Home','Product Design','Favourite Designs'];
 const viewports=[
   [320,740,2],[360,800,2],[375,812,2],[390,844,2],[425,900,2],[768,1024,3],[1023,768,3],
-  [1024,900,4],[1366,900,4],[1440,1050,4],[1920,1080,4],
+  [1024,900,4],[1366,900,5],[1440,1050,5],[1920,1080,5],
 ];
 test.describe('Product Design catalog',()=>{
   test.use({serviceWorkers:'block'});
@@ -48,7 +48,7 @@ test.describe('Product Design catalog',()=>{
     await expect(page.getByRole('heading',{name:product.name,exact:true})).toBeVisible();
     await expect(productNav).toHaveAttribute('aria-current','page');
   });
-  test('Home ranks products by sales and Product Design combines all five filters with categories',async({page})=>{
+  test('Home can rank products by sales and Product Design combines all five filters with categories',async({page})=>{
     await page.setViewportSize({width:1280,height:900});
     const catalog=await (await page.request.get('/api/catalog')).json();
     const [recent,bestseller]=catalog.products;
@@ -60,11 +60,9 @@ test.describe('Product Design catalog',()=>{
       [recent.id]:{sold:2,favourites:7},[bestseller.id]:{sold:22,weekly:4},[weekly.id]:{sold:9,weekly:3},[bestsellerPack.id]:{sold:23},
     }}}));
     await page.goto('/');
-    await expect(page.getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
-    await expect(page.getByRole('group',{name:'Product filters'})).toHaveCount(0);
-    const featured=page.locator('.featured-card .card-image');
-    await expect(featured.nth(0)).toHaveAttribute('href','/bulk/'+bestsellerPack.id);
-    await expect(featured.nth(1)).toHaveAttribute('href','/design/'+bestseller.id);
+    await expect(page.locator('.design-grid .card-image')).toHaveCount(products.length+catalog.bulk.length);
+    await page.getByRole('group',{name:'Product filters'}).getByRole('button',{name:'Top Selling'}).click();
+    await expect(page.locator('.card-image').first()).toHaveAttribute('href','/bulk/'+bestsellerPack.id);
     await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Product Design',exact:true}).click();
     const filters=page.getByRole('group',{name:'Product filters'});
     await expect(filters.getByRole('button')).toHaveText(['Top Selling','This Week','New Arrivals','Customer Favourites','Latest Collections']);
@@ -415,13 +413,13 @@ test('refresh returns to the homepage while direct links still open',async({page
   await expect(page.getByRole('heading',{name:'Help / Contact',exact:true})).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Products',exact:true})).toBeVisible();
   await page.locator('footer').getByRole('link',{name:'Help & Contact',exact:true}).click();
   await expect(page).toHaveURL('/contact');
   await expect(page.getByRole('heading',{name:'Help / Contact',exact:true})).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL('/');
-  await expect(page.getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Products',exact:true})).toBeVisible();
   await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
   await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(0);
   await page.reload();
@@ -545,17 +543,10 @@ for (const [width,height,columns] of viewports) {
     });
     await page.goto('/');
     await expect(page).toHaveTitle('M Tanish');
-    await expect(page.locator('main').getByRole('search')).toHaveCount(0);
-    await expect(page.getByText('Design no., category, format',{exact:true})).toHaveCount(0);
-    await expect(page.locator('.editorial-home > :first-child')).toHaveClass(/editorial-hero/);
-    const categories=page.locator('.category-feature');
-    await expect(categories.getByRole('heading',{name:'Shop By Categories'})).toBeVisible();
-    await expect(categories.getByText('View All Categories',{exact:true})).toHaveCount(0);
-    await expect(categories.locator('.mosaic-tile')).toHaveCount(5);
-    await expect(categories.locator('.mosaic-tile').first()).toHaveAttribute('href','/categories/category-1');
-    await expect(page.getByRole('heading',{name:'Best Offers'})).toHaveCount(0);
-    await expect(page.locator('.category-feature + #designs').getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
-    await expect(page.locator('main').getByText('View All Designs',{exact:true})).toHaveCount(0);
+    await expect(page.locator('main').getByRole('search')).toBeVisible();
+    await expect(page.getByRole('group',{name:'Product filters'})).toBeVisible();
+    await expect(page.locator('.editorial-home,.carousel,.service-grid,.featured-card,.home-reviews,.quick-wrap')).toHaveCount(0);
+    const catalog=await (await page.request.get('/api/catalog')).json();
     const headerLogo=page.locator('.topbar-brand img');
     await expect(headerLogo).toHaveAttribute('alt','M Tanish');
     await expect(headerLogo).toHaveJSProperty('naturalWidth',2172);
@@ -575,9 +566,9 @@ for (const [width,height,columns] of viewports) {
     expect(iconBounds.map(icon=>icon.y)).toEqual([iconBounds[0].y,iconBounds[0].y,iconBounds[0].y]);
     expect(iconBounds[1].left-iconBounds[0].right).toBeCloseTo(20,0);
     expect(iconBounds[2].left-iconBounds[1].right).toBeCloseTo(20,0);
-    await expect(page.getByRole('heading',{name:'Top Selling Products'})).toBeVisible();
-    await expect(page.locator('.design-card')).toHaveCount(8);
-    const grid=await page.locator('.editorial-products').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
+    await expect(page.getByRole('heading',{name:'Products',exact:true})).toBeVisible();
+    await expect(page.locator('.design-card')).toHaveCount(catalog.products.length+catalog.bulk.length);
+    const grid=await page.locator('.design-grid').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length);
     expect(grid).toBe(columns);
     await page.locator('.design-card img').first().scrollIntoViewIfNeeded();
     await expect(page.locator('.design-card img').first()).toHaveJSProperty('complete',true);
@@ -586,14 +577,12 @@ for (const [width,height,columns] of viewports) {
     await page.screenshot({path:'test-results/home-'+name+'.png',animations:'disabled'});
     if (width<1024) {
       const nav=page.getByRole('navigation',{name:'Mobile navigation'});
-      await expect(page.locator('.home-reviews')).toBeHidden();
       await expect(page.locator('.editorial-footer')).toBeHidden();
       await expect(page.locator('.newsletter')).toBeHidden();
       await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
       const gap=await page.evaluate(()=>document.querySelector('.bottom-nav').getBoundingClientRect().top-
-        document.querySelector('.editorial-products').getBoundingClientRect().bottom);
-      expect(gap).toBeCloseTo(20,0);
-      await expect(page.getByRole('button',{name:'Quick actions'})).toBeVisible();
+        document.querySelector('.design-grid').getBoundingClientRect().bottom);
+      expect(gap).toBeGreaterThanOrEqual(10);
       await expect(nav).toBeVisible();
       const original=await nav.boundingBox();
       const iconPositions=()=>nav.locator('a svg').evaluateAll(icons=>icons.map(icon=>icon.getBoundingClientRect().x));
@@ -615,7 +604,6 @@ for (const [width,height,columns] of viewports) {
         expect((await nav.boundingBox()).width).toBe(original.width);
       }
     } else {
-      await expect(page.locator('.home-reviews')).toBeVisible();
       await expect(page.locator('.newsletter')).toBeVisible();
       await expect(page.locator('.editorial-footer')).toBeVisible();
       await expect(page.locator('.footer-about .brand')).toHaveText('M Tanish');
@@ -740,64 +728,77 @@ test('demo buyer can search, sign up, purchase and download',async({page})=>{
   await expect(page.getByRole('status').filter({hasText:'Your account was deleted.'})).toBeVisible();
 });
 
-test('hero advances every three seconds and respects reduced motion',async({page})=>{
-  const start=new Date('2026-01-01T00:00:00Z');
-  await page.clock.install({time:start});
-  await page.clock.pauseAt(new Date(start.getTime()+1000));
-  await page.goto('/');
-  const indicator=index=>page.getByRole('button',{name:'Show promotion '+index});
-  await expect(indicator(1)).toHaveAttribute('aria-current','true');
-  await page.clock.runFor(2999);
-  await expect(indicator(1)).toHaveAttribute('aria-current','true');
-  await page.clock.runFor(1);
-  await expect(indicator(2)).toHaveAttribute('aria-current','true');
-  await page.emulateMedia({reducedMotion:'reduce'});
-  await page.clock.runFor(4000);
-  await expect(indicator(2)).toHaveAttribute('aria-current','true');
+test('Home and Product Design refresh additions, edits and removals on focus',async({page})=>{
+  const catalog=await (await page.request.get('/api/catalog')).json();
+  let products=catalog.products;
+  await page.route('**/api/catalog',route=>route.fulfill({json:{...catalog,products}}));
+  for(const route of ['/','/product-design']){
+    await page.goto(route);
+    const cards=page.locator('.design-card');
+    await expect(cards).toHaveCount(catalog.products.length+catalog.bulk.length);
+    const extra={...products[0],id:'focus-check',name:'Added design'};
+    const card=cards.filter({hasText:extra.id});
+    const sync=()=>page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    products=[...catalog.products,extra];
+    await sync();
+    await expect(card).toContainText(extra.name);
+    products=[...catalog.products,{...extra,name:'Edited design'}];
+    await sync();
+    await expect(card).toContainText('Edited design');
+    products=catalog.products;
+    await sync();
+    await expect(card).toHaveCount(0);
+  }
 });
 
-test('the mobile hero still swipes in both directions without arrow buttons',async({page})=>{
-  await page.setViewportSize({width:390,height:844});
-  await page.emulateMedia({reducedMotion:'reduce'});
+test('Home and Product Design share card order, details and actions',async({page})=>{
+  const catalog=await (await page.request.get('/api/catalog')).json();
+  const cards=page.locator('.design-card');
+  const snapshot=async()=>{
+    await expect(cards).toHaveCount(catalog.products.length+catalog.bulk.length);
+    return cards.evaluateAll(items=>items.map(card=>[card.textContent,card.querySelector('a').pathname,
+      ...Array.from(card.querySelectorAll('img'),img=>img.src)]));
+  };
+  await page.goto('/product-design');
+  const expected=await snapshot();
   await page.goto('/');
-  const hero=page.getByRole('region',{name:'Promotional banners'});
-  const indicator=index=>hero.getByRole('button',{name:'Show promotion '+index});
-  await expect(indicator(1)).toHaveAttribute('aria-current','true');
-  await expect(hero.locator('button:not(.carousel-dots button)')).toHaveCount(0);
-  const swipe=(from,to)=>hero.evaluate((element,{from,to})=>{
-    const touch=clientX=>new Touch({identifier:1,target:element,clientX,clientY:80});
-    element.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[touch(from)]}));
-    element.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[touch(to)]}));
-  },{from,to});
-  await swipe(260,90);
-  await expect(indicator(2)).toHaveAttribute('aria-current','true');
-  await swipe(90,260);
-  await expect(indicator(1)).toHaveAttribute('aria-current','true');
+  expect(await snapshot()).toEqual(expected);
+  await page.getByRole('combobox',{name:'Sort designs'}).selectOption('low');
+  const prices=await page.locator('.card-price').allTextContents();
+  const amounts=prices.map(text=>Number(text.replace(/[^0-9.]/g,'')));
+  expect(amounts).toEqual([...amounts].sort((a,b)=>a-b));
+  await page.locator('.category-card').nth(1).click();
+  const input=page.locator('main').getByRole('textbox',{name:'Search designs'});
+  await input.fill('1706831');
+  await input.press('Enter');
+  await expect(page).toHaveURL('/?category=category-1&q=1706831');
+  await expect(cards).toHaveCount(1);
+  await cards.locator('.card-image').click();
+  await expect(page).toHaveURL('/design/1706831');
+  await page.goto('/');
+  const first=cards.filter({hasText:'1706831'});
+  await first.getByRole('button',{name:'Add to Cart'}).click();
+  await expect(first.getByRole('link',{name:'View Cart'})).toHaveAttribute('href','/cart');
+  await first.getByRole('button',{name:'Buy Now'}).click();
+  await expect(page).toHaveURL(/\/login/);
 });
 
-test('homepage search, carousel, favourites, QR, share and newsletter work',async({page,context,baseURL})=>{
+test('homepage search, favourites, QR, share and newsletter work',async({page,context,baseURL})=>{
   await page.setViewportSize({width:1440,height:1050});
   await context.grantPermissions(['clipboard-read','clipboard-write']);
   await page.addInitScript(()=>Object.defineProperty(navigator,'share',{value:undefined}));
   await page.goto('/');
-  await expect(page.getByRole('heading',{name:'Discover Your Next Embroidery Design'})).toBeVisible();
-  await expect.poll(()=>page.locator('.hero-model').evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
-  await expect(page.getByRole('region',{name:'Promotional banners'}).locator('button:not(.carousel-dots button)')).toHaveCount(0);
-  await page.getByRole('button',{name:'Show promotion 2'}).click();
-  await expect(page.getByRole('link',{name:/more designs/i})).toHaveAttribute('href','/bulk');
   await page.getByRole('button',{name:'Open search'}).click();
   await page.getByRole('dialog').getByRole('textbox',{name:'Search designs'}).fill('1706831');
   await page.getByRole('dialog').getByRole('textbox',{name:'Search designs'}).press('Enter');
   await expect(page.locator('.design-card')).toHaveCount(1);
   await page.goto('/');
-  await page.getByRole('button',{name:'QR code for 1706831'}).click();
-  await expect(page.getByRole('dialog').locator('.qr svg')).toBeVisible();
-  await page.getByRole('button',{name:'Close',exact:true}).click();
+  await expect(page.locator('[title="QR code for design 1706831"] svg')).toBeVisible();
   await page.getByRole('button',{name:'Share design 1706831'}).click();
   await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe(baseURL+'/design/1706831');
-  await page.getByRole('button',{name:'Favourite design 1706831'}).click();
-  await expect(page.getByRole('button',{name:'Remove favourite for 1706831'})).toBeVisible();
-  await expect(page.locator('.featured-card')).toHaveCount(8);
+  const card=page.locator('.design-card').filter({hasText:'1706831'});
+  await card.getByRole('button',{name:/Save .+ to favourites/}).click();
+  await expect(card.getByRole('button',{name:/Remove .+ from favourites/})).toBeVisible();
   await page.getByRole('textbox',{name:'Newsletter email address'}).fill('newsletter-'+Date.now()+'@mahalaxmi.test');
   await page.getByRole('button',{name:'Subscribe'}).click();
   await expect(page.getByRole('status').filter({hasText:'You’re subscribed.'})).toBeVisible();
